@@ -2,7 +2,8 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#09090a">
 <title>AI Roleplay</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Inter+Tight:wght@300;400;500;600&display=swap" rel="stylesheet">
@@ -431,6 +432,67 @@ body.curon #cur,body.curon #curDot{opacity:1}
  .fl .fi,.fl:nth-child(even) .fi{filter:none!important}
  .floaters,.hero .hc{will-change:auto}
 }
+
+/* ===== Адаптивность: исправления по аудиту ===== */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{overflow-wrap:break-word}
+/* длинные слова/ссылки без пробелов не растягивают страницу */
+h1,h2,h3,.cc b,.cc p,.li .t b,.kv p,.pvname,.chead b,.m .who,.m .tx,.mem p,.memi p,.sub,.lead,.cprof h1,.plan,.empty p,.waitbox{overflow-wrap:anywhere}
+.tag{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+/* вкладки и ряды кнопок: элементы не сжимаются в «кашу», лента прокручивается пальцем */
+.tabs{scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}.tabs::-webkit-scrollbar{display:none}.tabs>*{flex:none}
+.m .acts{flex-wrap:wrap}.m .acts .btn{flex:none}
+.chips .chip,.row>.btn{flex-shrink:0}
+/* боковая панель чата (отношения, память) внутри модалки видна на любом экране */
+.md .cside{display:flex!important;overflow:visible;padding:0}
+/* модалки: в пределах экрана, своя прокрутка, с учётом вырезов экрана */
+.ov{padding:max(4vh,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(4vh,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.md{max-width:100%}
+.md .cls{z-index:2}
+#acc{max-width:calc(100vw - 24px);max-height:calc(100dvh - 90px);overflow-y:auto;overscroll-behavior:contain}
+/* шапка с учётом вырезов (iPhone в альбомной ориентации) */
+.top{padding-left:max(3vw,16px,env(safe-area-inset-left));padding-right:max(3vw,16px,env(safe-area-inset-right))}
+/* планшеты 861–1100px: верхнее меню скрыто — показываем нижнюю навигацию, чтобы разделы были доступны */
+@media(max-width:1100px){
+ .bnav{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;bottom:0;left:0;right:0;z-index:30;background:rgba(14,14,16,.98);border-top:1px solid var(--line);height:calc(64px + env(safe-area-inset-bottom));padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+ .bnav a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;color:var(--mut);text-decoration:none;min-height:48px;-webkit-tap-highlight-color:transparent}
+ .bnav a.on{color:var(--ink)}
+ .bnav a.mid .ic{background:#fff;color:#0a0a0a;border-radius:99px;padding:6px;width:40px;height:32px;box-shadow:0 0 20px -4px rgba(255,255,255,.5)}
+ #view{padding-bottom:calc(90px + env(safe-area-inset-bottom))}
+ #toast{bottom:calc(80px + env(safe-area-inset-bottom))}
+ /* чат: высота = видимая область (с учётом клавиатуры) − шапка − нижняя панель */
+ .chat{height:calc(var(--vvh,100dvh) - 132px - env(safe-area-inset-bottom));margin-bottom:calc(-90px - env(safe-area-inset-bottom))}
+ body.kb .bnav{display:none}
+ body.kb .chat{height:calc(var(--vvh,100dvh) - 68px)}
+ body.kb #toast{bottom:16px}
+ body.kb .comp .hint{display:none}
+}
+@media(max-width:860px){
+ .grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+ .cc .bd{padding:0 11px 11px}
+ .btn{min-height:44px}.btn.s{min-height:38px}.chip{min-height:38px}
+ .icb{width:42px;height:42px}
+ .comp{padding:10px 12px 12px}
+ .msgs{padding:16px 12px;gap:16px;overscroll-behavior:contain}
+ .m{gap:10px}
+}
+@media(max-width:600px){
+ .li{flex-wrap:wrap;row-gap:10px;padding:12px}
+ .li .t{flex:1 1 calc(100% - 64px)}
+ .li>.t+*{margin-left:auto}
+ .tabs{width:100%}
+ .md{padding:20px 16px;border-radius:20px}
+ .ov{padding-left:10px;padding-right:10px}
+ h1{font-size:clamp(26px,7.4vw,32px)}
+ .sec{margin-top:34px}.sec h2{font-size:21px}
+ .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .plans{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:380px){
+ .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .cc b{font-size:15px}
+ .hstats{flex-wrap:wrap}
+}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -489,7 +551,9 @@ function seed(){return{v:2,user:{name:'Гость',nick:'guest',bio:'',hue:262,i
 let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){S=null}
 if(!S||S.v!==2)S=seed();
 S.chars=[];S.universes=[];S.personas=[];S.stories=[];S.gen=S.gen||{len:'medium'};
-let saveT;const save=()=>{clearTimeout(saveT);saveT=setTimeout(()=>{try{const {chars,universes,personas,stories,...rest}=S;localStorage.setItem(KEY,JSON.stringify(rest))}catch(e){}},250)};
+let saveT,SYNCED='';const syncKey=()=>JSON.stringify({favs:S.favs,bio:S.user.bio||''});
+const save=()=>{clearTimeout(saveT);saveT=setTimeout(()=>{try{const {chars,universes,personas,stories,...rest}=S;localStorage.setItem(KEY,JSON.stringify(rest))}catch(e){}
+ if(ME.auth?.loggedIn){const k=syncKey();if(k!==SYNCED){SYNCED=k;api('me',{method:'PATCH',body:{favs:S.favs,bio:S.user.bio||''}}).catch(()=>{SYNCED=''})}}},250)};
 const byId=(arr,id)=>arr.find(x=>x.id===id);
 const ch=id=>byId(S.chars,id),per=id=>byId(S.personas,id),uni=id=>byId(S.universes,id),sto=id=>byId(S.stories,id);
 const creator=id=>{if(id&&String(id).startsWith('u:')){const n=String(id).slice(2),a=[...S.chars,...S.universes].find(x=>x.author&&x.author.nick===n)?.author||{};let h=0;for(const k of n)h=(h*31+k.charCodeAt(0))%360;return{id,nick:n,name:a.name||n,hue:h,bio:'Автор сообщества AI Roleplay.',followers:0}}return CREATORS[0]};
@@ -497,7 +561,7 @@ const STL={ok:'Опубликован',pending:'На модерации',rejecte
 const mineC=c=>ADMIN||!!c.mine;
 let ADMIN=false,LOADING=true,ME={usage:{used:0,limit:null,mem:20},ai:{configured:false,model:''},adminSetup:true,db:true},REPS=[],STATS=null,ANIM=true,lastDrawn='',AI=null;
 const DB=null,ME_ID=null,MYSUBS=[],ALLSUBS=[],REVS=[];
-const likes=c=>(c.likes||0)+(S.liked.includes(c.id)?1:0),chats=c=>(c.chats||0);
+const likes=c=>(c.likes||0),chats=c=>(c.chats||0);
 const teen=()=>S.user.age==='teen';
 const romanceChar=c=>(c.genres||[]).some(g=>ROM.has(g))||c.rating==='16+';
 const visible=c=>((c.status||'ok')==='ok'&&c.public&&!c.draft||ADMIN&&!['pending','rejected'].includes(c.status))&&!(teen()&&romanceChar(c));
@@ -519,6 +583,11 @@ async function boot(){
   if(me.auth?.loggedIn){if(me.auth.picture&&!S.user.ownImg)S.user.img=me.auth.picture;{const n=me.user.name&&me.user.name!=='Гость'?me.user.name:me.auth.name;if(n)S.user.name=n;if(me.user.nick)S.user.nick=me.user.nick}S.user.email=me.auth.email}else{S.user.email=null;if(!S.user.ownImg)S.user.img=''}
   if(!me.user.age&&S.user.age)api('me',{method:'PATCH',body:{age:S.user.age}}).catch(()=>{});
   else S.user.age=me.user.age;S.user.plan=me.user.plan;
+  if(me.auth?.loggedIn){const u=me.user;S.liked=Array.isArray(u.liked)?u.liked:[];
+   const push={};if(u.favs)S.favs={chars:[],universes:[],creators:[],stories:[],...u.favs};else push.favs=S.favs;
+   if(u.bio)S.user.bio=u.bio;else if(S.user.bio)push.bio=S.user.bio;
+   if(u.img){S.user.img=u.img;S.user.ownImg=true}else if(S.user.ownImg&&S.user.img)push.img=S.user.img;
+   SYNCED=syncKey();if(Object.keys(push).length)api('me',{method:'PATCH',body:push}).catch(()=>{});save()}
   const [,pe,st]=await Promise.all([loadCatalog(),api('personas'),api('stories')]);
   S.personas=pe.personas;S.stories=st.stories.map(normStory);
  }catch(e){toast('Сервер недоступен: '+e.message)}
@@ -593,6 +662,18 @@ async function afterAuth(msg){toast(msg);STATS=null;await boot();const f=pending
 async function googleCred(resp){try{const r=await api('auth/google',{method:'POST',body:{credential:resp.credential}});await afterAuth(r.admin?'Вы вошли как администратор':'Вы вошли через Google')}catch(e){toast(e.message)}}
 function openLogin(reason,after,tab){pendingAfterLogin=after||null;LOGIN_REASON=reason||'';LOGIN_TAB=tab||'login';$('#acc')&&($('#acc').hidden=true);closeModal();const r=route();if(r!=='login')LOGIN_BACK=r;if(r==='login')render();else go('login')}
 function vLogin(){const reg=LOGIN_TAB==='register';
+ if(LOGIN_TAB==='reset'&&!ME.auth?.loggedIn)return`<div class="lg-wrap"><div class="panel lg-card rv">
+ <div class="core" style="position:relative;left:auto;transform:none;margin:0 auto 16px;width:54px;height:54px">${ic('shield',20)}</div>
+ <h1>Новый пароль</h1><p class="sub">Владелец сайта: введите код восстановления — это значение <b>ADMIN_PASSWORD</b> из Vercel → Settings → Environment Variables.</p>
+ <form id="lgF" onsubmit="return false">
+ <div class="f"><label for="lgEmail">Почта аккаунта</label><input class="i" id="lgEmail" type="email" autocomplete="email" placeholder="you@gmail.com" required></div>
+ <div class="f"><label for="lgPw">Новый пароль</label><input class="i" id="lgPw" type="password" autocomplete="new-password" minlength="6" placeholder="Минимум 6 символов" required></div>
+ <div class="f"><label for="lgCode">Код восстановления</label><input class="i" id="lgCode" type="password" autocomplete="off" placeholder="ADMIN_PASSWORD из Vercel" required></div>
+ <button class="btn p" style="width:100%" data-act="lgReset" id="lgBtn">Сменить пароль и войти</button>
+ </form>
+ <p class="note" style="margin-top:16px">Не владелец сайта? Напишите администратору — он задаст новый пароль в админ-панели.${ME.auth?.google?' Если почта — Gmail, можно просто войти через Google.':''}</p>
+ <p class="note"><a href="#" data-act="lgTab" data-t="login">← Назад ко входу</a></p>
+ </div></div>`;
  if(ME.auth?.loggedIn)return`<div class="panel lg-card rv"><h1>Вы уже вошли</h1><p class="sub">${esc(ME.auth.email||'')}</p><div class="row" style="justify-content:center"><a class="btn p" href="#discover">На главную</a><button class="btn g" data-act="logout">Выйти</button></div></div>`;
  return`<div class="lg-wrap"><div class="panel lg-card rv">
  <div class="core" style="position:relative;left:auto;transform:none;margin:0 auto 16px;width:54px;height:54px">${ic('user',20)}</div>
@@ -605,7 +686,7 @@ function vLogin(){const reg=LOGIN_TAB==='register';
  <div class="f"><label for="lgEmail">Почта</label><input class="i" id="lgEmail" type="email" autocomplete="email" placeholder="you@gmail.com" required></div>
  <div class="f"><label for="lgPw">Пароль</label><input class="i" id="lgPw" type="password" autocomplete="${reg?'new-password':'current-password'}" minlength="6" placeholder="${reg?'Минимум 6 символов':''}" required></div>
  <button class="btn p" style="width:100%" data-act="lgSubmit" id="lgBtn">${reg?'Зарегистрироваться':'Войти'}</button>
- </form>
+ </form>${reg?'':'<p class="note" style="margin-top:12px;text-align:center"><a href="#" data-act="lgTab" data-t="reset">Забыли пароль?</a></p>'}
  <p class="note" style="margin-top:16px">${reg?'Уже есть аккаунт? <a href="#" data-act="lgTab" data-t="login">Войти</a>':'Нет аккаунта? <a href="#" data-act="lgTab" data-t="register">Зарегистрироваться</a>'}</p>
  </div></div>`}
 async function mountGoogle(){const el=$('#gbtn');if(!el)return;if(!ME.auth?.google){el.remove();const o=$('.lg-or');if(o)o.remove();return}
@@ -615,7 +696,7 @@ async function emailAuth(){const reg=LOGIN_TAB==='register',email=($('#lgEmail')
  if(reg&&name.length<3)return toast('Придумайте имя пользователя — минимум 3 символа');if(!email||!password)return toast('Введите почту и пароль');const b=$('#lgBtn');if(b){b.disabled=true;b.textContent='Подождите…'}
  try{await api(reg?'auth/register':'auth/login',{method:'POST',body:{email,password,name}});await afterAuth(reg?'Аккаунт создан':'Вы вошли')}
  catch(e){toast(e.message);if(b){b.disabled=false;b.textContent=reg?'Зарегистрироваться':'Войти'}}}
-async function logout(){try{await api('auth/logout',{method:'POST'})}catch(e){}try{window.google?.accounts?.id?.disableAutoSelect()}catch(e){}S.user.img='';S.user.name='Гость';S.user.email=null;save();ADMIN=false;STATS=null;toast('Вы вышли');await boot();go('discover')}
+async function logout(){try{await api('auth/logout',{method:'POST'})}catch(e){}try{window.google?.accounts?.id?.disableAutoSelect()}catch(e){}const fresh=seed();S.user.img='';S.user.ownImg=false;S.user.bio='';S.user.name='Гость';S.user.email=null;S.favs=fresh.favs;S.liked=[];S.cur=null;SYNCED='';save();ADMIN=false;STATS=null;toast('Вы вышли');await boot();go('discover')}
 function closeModal(){$('#modal').innerHTML='';document.body.style.overflow=''}
 function confirmBox(text,yes){modal(`<h2>Подтвердите действие</h2><p class="sub" style="margin-top:10px">${esc(text)}</p><div class="row"><button class="btn d" id="cfYes">Да, выполнить</button><button class="btn" data-act="close">Отмена</button></div>`);$('#cfYes').onclick=()=>{closeModal();yes()}}
 function notify(type,text){S.notifs.unshift({id:uid(),type,text,t:now(),read:false});save()}
@@ -697,7 +778,7 @@ const storyCard=s=>{const c=ch(s.charId)||{name:'Удалённый персон
 const revsOf=c=>DB?REVS.filter(r=>r.charId===c.id).sort((a,b)=>b.t-a.t):(c.reviews||[]);
 
 /* ---------- ПРОФИЛЬ ПЕРСОНАЖА ---------- */
-function openChar(id){const c=ch(id);if(!c)return;const cr=creator(c.creatorId),mine=mineC(c),fav=S.favs.chars.includes(id),lk=S.liked.includes(id),u=uni(c.universeId);
+function openChar(id){const c=ch(id);if(!c)return;if(c.gn&&!c.gallery&&!c._gl){c._gl=1;api('chars/'+id).then(r=>{Object.assign(c,r.char);const md=$('#modal .md');if(md&&md.querySelector(`[data-act=startWith][data-id="${id}"]`))openChar(id)}).catch(()=>{c._gl=0})}const cr=creator(c.creatorId),mine=mineC(c),fav=S.favs.chars.includes(id),lk=S.liked.includes(id),u=uni(c.universeId);
  const my=S.stories.filter(s=>s.charId===id);
  const kv=(t,v)=>v?`<div class="kv"><h3>${t}</h3><p>${esc(v)}</p></div>`:'';
  modal(`<div class="cprof"><div>${av(c,'big')}${c.gallery?.length?`<div class="gal" style="margin-top:10px">${c.gallery.map(g=>`<img src="${esc(g)}" alt="">`).join('')}</div>`:''}</div><div>
@@ -875,6 +956,11 @@ function vMyChars(){
 
 function vPersonas(){return`<div class="row" style="margin-bottom:18px"><div><h1>Мои образы</h1><p class="sub" style="margin:0">От лица этих образов вы участвуете в историях. Персонаж увидит выбранный образ.</p></div><div class="sp"></div><button class="btn p" data-act="newPersona">${ic('plus')}Новый образ</button></div>
  ${S.personas.length?`<div class="grid">${S.personas.map(p=>`<article class="cc" data-act="editPersona" data-id="${p.id}" tabindex="0"><div class="cv">${av(p,'')}</div><div class="bd"><b>${esc(p.name)}</b><p>${esc(p.short||p.traits||'')}</p><div class="meta"><span>${S.stories.filter(s=>s.personaId===p.id).length} историй</span></div></div></article>`).join('')}</div>`:`<div class="empty"><h2>Образов пока нет</h2><p>Создайте героя, за которого будете играть: внешность, характер, биография.</p><button class="btn p" data-act="newPersona">${ic('plus')}Создать образ</button></div>`}`}
+// Поля образа — те же ключи, что принимает сервер (PERSONA_KEYS в api/main.js).
+const PF=[['Основное',[['name','Имя'],['gender','Пол'],['pronouns','Местоимения'],['age','Возраст'],['short','Кратко о себе',1]]],
+ ['Внешность',[['hair','Волосы'],['eyes','Глаза'],['height','Рост'],['clothes','Одежда'],['features','Особенности внешности',1],['extra','Другие детали',1]]],
+ ['Характер',[['traits','Черты личности',1],['temper','Темперамент'],['manner','Манера общения'],['behavior','Поведение',1],['interests','Интересы'],['habits','Привычки'],['prefs','Предпочтения']]],
+ ['История',[['occupation','Род занятий'],['hobbies','Любимые занятия'],['bio','Биография',1],['backstory','Предыстория',1],['other','Другое',1]]]];
 function personaModal(id){P=id?{...per(id)}:{id:null,name:'',hue:Math.round(Math.random()*360),img:''};
  modal(`<h2>${id?'Редактирование образа':'Новый образ'}</h2><p class="sub" style="margin-top:6px">Каждый образ хранится отдельно, со своей фотографией и характеристиками.</p>
  <div class="row" style="margin-bottom:16px"><span id="pImg">${av(P,'a96')}</span><label class="btn s">${ic('plus',14)}Фото или аватар<input type="file" accept="image/*" data-img="persona" hidden></label></div>
@@ -973,8 +1059,10 @@ function vAdmin(){
  if(atab==='moderation')b=`<fieldset><legend>Кто создаёт персонажей</legend><label class="sw"><input type="checkbox" data-adm="allowSubs" ${CFG.allowSubs?'checked':''}>Пользователи могут создавать персонажей и вселенные</label><p class="note">Всё, что создают пользователи, сначала попадает во вкладку «Заявки». В каталоге появляется только то, что вы одобрили.</p></fieldset><fieldset><legend>Вход</legend><label class="sw"><input type="checkbox" data-adm="requireLogin" ${CFG.requireLogin!==false?'checked':''}>Требовать вход через Google, чтобы общаться</label><p class="note">Гости могут смотреть каталог. ${ME.auth?.google?'Google-вход настроен.':'Google-вход не настроен — добавьте GOOGLE_CLIENT_ID, пока гости общаются свободно.'}</p></fieldset><fieldset><legend>Автомодерация</legend><label class="sw"><input type="checkbox" data-adm="autoMod" ${CFG.autoMod?'checked':''}>Проверять тексты персонажей и вселенных</label><div class="f" style="margin-top:12px"><label for="adm_bl">Запрещённые слова и фразы (через запятую)</label><textarea class="i" id="adm_bl" data-adm="blocked">${esc(CFG.blocked||'')}</textarea></div></fieldset><fieldset><legend>Память</legend><div class="f"><label for="adm_me">Обновлять память каждые N ответов</label><select class="i" id="adm_me" data-adm="memEvery" style="max-width:200px">${[1,2,3,4,5].map(v=>`<option ${CFG.memEvery==v?'selected':''}>${v}</option>`).join('')}</select></div></fieldset>`;
  if(atab==='limits')b=`<p class="sub">Настройки применяются на сервере сразу. «0 ответов» — без лимита. Задержка — сколько секунд персонаж «обдумывает» ответ. Скорость печати — символов в секунду, 0 — мгновенно (на полной скорости модели).</p><div class="scroll"><table class="stack"><thead><tr><th>Тариф</th><th class="n">Ответов в день</th><th class="n">Записей памяти</th><th class="n">Задержка, с</th><th class="n">Печать, симв/с</th></tr></thead><tbody>${['free','premium','creator'].map(p=>`<tr><td>${p}</td>${[['msgs',1],['mem',1],['delay',.5],['cps',5]].map(([f,st])=>`<td class="n"><input class="i" type="number" min="0" step="${st}" style="width:110px;min-height:36px;padding:6px 8px;text-align:right" data-lim="${p}.${f}" value="${CFG.limits?.[p]?.[f]??0}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>
  <fieldset style="margin-top:18px"><legend>Проверить, как видит пользователь</legend><div class="row" style="margin-bottom:12px"><label for="myPlan" class="note">Мой тариф:</label><select class="i" id="myPlan" data-myplan="1" style="max-width:220px">${['free','premium','creator'].map(p=>`<option value="${p}" ${S.user.plan===p?'selected':''}>${p}</option>`).join('')}</select><span class="note">Пока оплаты нет, тариф меняется только здесь. Откройте чат и сравните скорость.</span></div></fieldset>`;
- if(atab==='models'){const a=STATS?.ai||ME.ai;b=`<div class="kpis"><div class="kpi"><small>Ключ NVIDIA</small><b style="font-size:20px">${a.configured?'подключён':'не задан'}</b></div><div class="kpi"><small>Основная модель</small><b style="font-size:16px">${esc(a.model||'—')}</b></div><div class="kpi"><small>Резервная</small><b style="font-size:16px">${esc(a.fallback||'—')}</b></div><div class="kpi"><small>Для памяти</small><b style="font-size:16px">${esc(a.fast||a.model||'—')}</b></div></div><p class="note">Модели меняются в Vercel → Settings → Environment Variables: NVIDIA_MODEL, NVIDIA_FALLBACK_MODEL, NVIDIA_FAST_MODEL. После изменения сделайте Redeploy.</p>`}
- if(atab==='system')b=`<fieldset><legend>Сервер</legend><p class="note" style="margin-top:0">База: ${STATS?.db?'Neon Postgres':'память процесса (данные пропадут при перезапуске — задайте DATABASE_URL)'}. Ключ NVIDIA хранится только на сервере. Ответы персонажей идут потоком через /api/stories/…/reply.</p><div class="row"><button class="btn" data-act="admReload">Обновить данные</button><button class="btn g d" data-act="admLogout">Выйти из админки</button></div></fieldset>`;
+ if(atab==='models'){const a=STATS?.ai||ME.ai;b=`<div class="kpis"><div class="kpi"><small>Ключ NVIDIA</small><b style="font-size:20px">${a.configured?'подключён':'не задан'}</b></div><div class="kpi"><small>Сейчас отвечает</small><b style="font-size:16px">${esc(a.active||a.model||'—')}</b></div><div class="kpi"><small>Заданы в Vercel</small><b style="font-size:16px">${esc((a.configured&&a.configured.join?a.configured.join(', '):a.model)||'—')}</b></div><div class="kpi"><small>Доступно в NVIDIA</small><b style="font-size:20px">${a.available??'—'}</b></div></div>
+ <div class="panel"><h3>Автовыбор модели</h3><p class="note" style="margin:0 0 10px">Если модель не отвечает (снята с API, перегружена, таймаут, пустой ответ), сервер сам переходит к следующей. Порядок: NVIDIA_MODEL → NVIDIA_FALLBACK_MODEL → модели из каталога NVIDIA. Рабочая модель запоминается.</p>${a.top&&a.top.length?`<div class="chips">${a.top.map(m=>`<span class="tag" style="${m===a.active?'background:#fff;color:#0a0a0a':''}">${esc(m)}</span>`).join('')}</div>`:''}${a.dead&&a.dead.length?`<p class="note" style="margin-top:10px">Временно пропускаются: ${esc(a.dead.join(', '))}</p>`:''}</div>
+ <p class="note">В NVIDIA_MODEL можно указать несколько моделей через запятую. Изменения — в Vercel → Settings → Environment Variables, затем Redeploy.</p>`}
+ if(atab==='system')b=`<fieldset><legend>Сервер</legend><p class="note" style="margin-top:0">База: ${STATS?.db?'Neon Postgres':'память процесса (данные пропадут при перезапуске — задайте DATABASE_URL)'}. Ключ NVIDIA хранится только на сервере. Ответы персонажей идут потоком через /api/stories/…/reply.</p><div class="row"><button class="btn" data-act="admReload">Обновить данные</button><button class="btn g d" data-act="admLogout">Выйти из админки</button></div></fieldset><fieldset><legend>Сброс пароля пользователя</legend><p class="note" style="margin-top:0">Для аккаунтов с входом по почте. Сообщите пользователю новый пароль — он сможет сменить его после входа.</p><div class="fg"><div class="f"><label for="apEmail">Почта</label><input class="i" id="apEmail" type="email" autocomplete="off"></div><div class="f"><label for="apPw">Новый пароль</label><input class="i" id="apPw" type="text" autocomplete="off" minlength="6"></div></div><button class="btn p" data-act="admPw">Задать пароль</button></fieldset>`;
  return`<h1>Админ-панель</h1><p class="sub">Персонажи, жанры, модерация, лимиты и статистика.</p><div class="tabs">${T.map(([k,l])=>`<button class="${atab===k?'on':''}" data-act="atab" data-t="${k}">${l}${k==='reports'&&openR?` (${openR})`:''}${k==='queue'&&PQ.length?` (${PQ.length})`:''}</button>`).join('')}</div>${b}`}
 const claimView=()=>`<div class="panel" style="max-width:480px;margin:40px auto"><h1>Активация админ-панели</h1><p class="sub" style="margin:8px 0 16px">Аккаунт <b>${esc(ME.auth.email)}</b> станет создателем платформы навсегда. Активировать можно только один раз — после этого никто другой не сможет получить доступ.</p><form id="clF" onsubmit="return false"><div class="f"><label for="clCode">Код</label><input class="i" id="clCode" type="password" autocomplete="off"></div><button class="btn p" data-act="admClaim">${ic('shield',15)}Активировать</button></form></div>`;
 function usageChart(){const days=[...Array(14)].map((_,i)=>{const d=new Date(now()-(13-i)*864e5).toISOString().slice(0,10);const x=(STATS?.stats?.days||[]).find(y=>y.day===d);return{d,tok:x?x.tokens:0,msgs:x?x.msgs:0}});const mx=Math.max(1,...days.map(d=>d.tok));
@@ -988,19 +1076,19 @@ let lastR=route();addEventListener('hashchange',()=>{const r=route();if(r!==last
 /* ---------- ДЕЙСТВИЯ ---------- */
 const A={
  go:d=>{closeModal();go(d.r)},close:closeModal,ovClose:(d,t,e)=>{if(e.target===t)closeModal()},
- goProfile:()=>go('profile'),login:()=>openLogin(),register:()=>openLogin('',null,'register'),lgTab:d=>{LOGIN_TAB=d.t==='register'?'register':'login';render()},lgSubmit:()=>emailAuth(),logout:()=>logout(),focusSearch:()=>{go('discover');setTimeout(()=>{const q=$('#q');if(q){q.scrollIntoView({block:'center'});q.focus()}},80)},accMenu:()=>{const m=$('#acc');m.hidden=!m.hidden},
+ goProfile:()=>go('profile'),login:()=>openLogin(),register:()=>openLogin('',null,'register'),lgTab:(d,t,e)=>{e&&e.preventDefault&&e.preventDefault();LOGIN_TAB=['register','reset'].includes(d.t)?d.t:'login';render()},lgReset:async()=>{const email=($('#lgEmail')?.value||'').trim(),password=$('#lgPw')?.value||'',code=$('#lgCode')?.value||'';if(!email||!password||!code)return toast('Заполните все поля');if(password.length<6)return toast('Пароль — минимум 6 символов');const b=$('#lgBtn');b.disabled=true;try{await api('auth/reset',{method:'POST',body:{email,password,code}});LOGIN_TAB='login';await afterAuth('Пароль изменён, вы вошли')}catch(e){toast(e.message);b.disabled=false}},admPw:async()=>{const email=($('#apEmail')?.value||'').trim(),password=$('#apPw')?.value||'';if(!email||password.length<6)return toast('Почта и пароль от 6 символов');try{await api('admin/user-password',{method:'POST',body:{email,password}});$('#apPw').value='';toast('Пароль для '+email+' изменён')}catch(e){apiErr(e)}},lgSubmit:()=>emailAuth(),logout:()=>logout(),focusSearch:()=>{go('discover');setTimeout(()=>{const q=$('#q');if(q){q.scrollIntoView({block:'center'});q.focus()}},80)},accMenu:()=>{const m=$('#acc');m.hidden=!m.hidden},
  openChar:d=>openChar(d.id),openUni:d=>openUni(d.id),openCreator:(d,t,e)=>{e.preventDefault();openCreator(d.id)},
  filtG:d=>{filt.g=d.g;render()},
  useTpl:d=>{const t=TEMPLATES.find(x=>x.id===d.id);W=newW();W.tpl=t.id;W.genres=t.g.slice();W.scenario=t.sc;W.place=t.place||'';W.mood=t.mood||'';W.title=t.ru;go('new-story')},
  startWith:d=>{if(needLogin())return openLogin('Войдите или зарегистрируйтесь, чтобы начать историю.',()=>A.startWith(d));W=newW();W.charId=d.id;W.step=2;closeModal();go('new-story')},
- like:d=>{const i=S.liked.indexOf(d.id);i<0?S.liked.push(d.id):S.liked.splice(i,1);save();openChar(d.id)},
+ like:async d=>{if(!ME.auth?.loggedIn&&!ADMIN)return openLogin('Войдите, чтобы ставить лайки.',()=>A.like(d));try{const r=await api('chars/'+d.id+'/like',{method:'POST',body:{}});const c=ch(d.id);if(c)c.likes=r.likes;S.liked=S.liked.filter(x=>x!==d.id);if(r.liked)S.liked.push(d.id);save();openChar(d.id)}catch(e){apiErr(e)}},
  favChar:d=>{const a=S.favs.chars,i=a.indexOf(d.id);i<0?a.push(d.id):a.splice(i,1);save();toast(i<0?'Добавлено в избранное':'Убрано из избранного');openChar(d.id)},
  favUni:d=>{const a=S.favs.universes,i=a.indexOf(d.id);i<0?a.push(d.id):a.splice(i,1);save();openUni(d.id)},
  follow:d=>{const a=S.favs.creators,i=a.indexOf(d.id);i<0?a.push(d.id):a.splice(i,1);if(i<0)notify('follow',`Вы подписались на @${creator(d.id).nick}. Новые публикации автора появятся здесь.`);save();openCreator(d.id);renderNav()},
  share:async d=>{const c=ch(d.id);const t=`${c.name} — ${c.tagline}\nAI Roleplay · @${creator(c.creatorId).nick}`;try{await navigator.clipboard.writeText(t);toast('Описание персонажа скопировано')}catch(e){toast('Не удалось скопировать')}},
  report:d=>{modal(`<h2>Жалоба</h2><p class="sub" style="margin-top:6px">Модераторы проверят контент.</p><div class="f"><label for="rr">Причина</label><select class="i" id="rr"><option>Неприемлемый контент</option><option>Сексуализация несовершеннолетних</option><option>Нарушение авторских прав</option><option>Оскорбления, травля</option><option>Спам</option><option>Другое</option></select></div><div class="f"><label for="rt">Подробности</label><textarea class="i" id="rt"></textarea></div><button class="btn p" id="rSend">Отправить жалобу</button>`);$('#rSend').onclick=async()=>{try{await api('reports',{method:'POST',body:{kind:d.kind,id:d.id,reason:$('#rr').value,text:$('#rt').value.trim()}})}catch(e){return apiErr(e)}notify('moderation','Жалоба отправлена модераторам.');closeModal();toast('Спасибо, жалоба отправлена')}},
  newChar:d=>{if(!ADMIN&&!ME.auth?.loggedIn)return openLogin('Войдите или зарегистрируйтесь, чтобы создать персонажа.',()=>A.newChar(d));D=blankChar();ctab=d.ai?'ai':'manual';fromWiz=!!d.w;closeModal();go('create')},
- editChar:d=>{D=JSON.parse(JSON.stringify(ch(d.id)));ctab='manual';fromWiz=false;closeModal();go('create')},
+ editChar:async d=>{let c=ch(d.id);if(c&&c.gn&&!c.gallery){try{Object.assign(c,(await api('chars/'+d.id)).char)}catch(e){return apiErr(e)}}D=JSON.parse(JSON.stringify(c));D.gallery=D.gallery||[];delete D._gl;ctab='manual';fromWiz=false;closeModal();go('create')},
  delChar:d=>confirmBox('Удалить персонажа? Истории с ним больше нельзя будет продолжить.',async()=>{try{await dropChar(d.id)}catch(e){return dbFail(e)}closeModal();toast('Персонаж удалён');render()}),
  ctab:d=>{syncD();ctab=d.t;render()},aiCreate,regenField:(d,t)=>regenField(d.k,t),
  saveChar:d=>saveChar(d.mode),cancelChar:()=>{D=null;if(fromWiz){fromWiz=false;go('new-story')}else history.length>1?history.back():go('my-characters')},
@@ -1084,8 +1172,17 @@ document.addEventListener('change',async e=>{const t=e.target;
   if(k==='gallery'){syncD();if(D.gallery.length>=3)return toast('Максимум 3 доп. изображения');D.gallery.push(src);render()}
   if(k==='persona'){P.img=src;$('#pImg').innerHTML=av(P,'a96')}
   if(k==='uni'){U.img=src;$('#uImg').textContent='Обложка загружена'}
-  if(k==='me'){S.user.img=src;S.user.ownImg=true;save();$('#meImg').innerHTML=av(S.user,'a64')}}});
+  if(k==='me'){S.user.img=src;S.user.ownImg=true;save();$('#meImg').innerHTML=av(S.user,'a64');if(ME.auth?.loggedIn)api('me',{method:'PATCH',body:{img:src}}).then(()=>toast('Аватар сохранён')).catch(apiErr)}}});
 
+/* ---------- мобильная клавиатура и реальная высота экрана (iOS Safari / Android Chrome) ---------- */
+{const vv=window.visualViewport;let maxH=0,lastW=0;
+ const sync=()=>{const h=Math.round(vv?vv.height:innerHeight);if(innerWidth!==lastW){lastW=innerWidth;maxH=0}maxH=Math.max(maxH,h);document.documentElement.style.setProperty('--vvh',h+'px');
+  const f=document.activeElement,typing=!!f&&f.matches('textarea,input:not([type=checkbox]):not([type=radio]):not([type=file]),select');
+  const kb=typing&&h<maxH*.8&&matchMedia('(max-width:1100px)').matches;
+  if(document.body.classList.contains('kb')!==kb){document.body.classList.toggle('kb',kb);if(route()==='chat')requestAnimationFrame(()=>{if(kb&&vv)scrollTo(0,0);scrollChat()})}};
+ if(vv){vv.addEventListener('resize',sync);vv.addEventListener('scroll',()=>{if(document.body.classList.contains('kb')&&route()==='chat'&&scrollY)scrollTo(0,0)})}
+ addEventListener('resize',sync);addEventListener('orientationchange',()=>setTimeout(sync,250));
+ document.addEventListener('focusin',()=>setTimeout(sync,60));document.addEventListener('focusout',()=>setTimeout(sync,60));sync()}
 window.__rp=()=>({admin:ADMIN,email:ME.auth&&ME.auth.email,loggedIn:!!(ME.auth&&ME.auth.loggedIn),stories:S.stories.length}); // для отладки
 /* ---------- интерактивный курсор ---------- */
 if(canHover){

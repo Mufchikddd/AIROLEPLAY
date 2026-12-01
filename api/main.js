@@ -7,7 +7,13 @@ import { systemPrompt, chatMessages, userNameOf, fill, MEMT, REL, stage } from '
 let S = null; // хранилище загружается при первом запросе
 const loadStore = async () => (S ||= process.env.DATABASE_URL ? await import('../lib/store-pg.js') : await import('../lib/store-mem.js'));
 
-const SECRET = process.env.SESSION_SECRET || 'dev-only-secret-change-me';
+// Если SESSION_SECRET не задан, известная строка по умолчанию позволила бы подделать cookie любого пользователя.
+// Поэтому без SESSION_SECRET секрет выводится из других серверных секретов (их нет в браузере).
+const SECRET = process.env.SESSION_SECRET || (() => {
+  const seed = [process.env.ADMIN_PASSWORD, process.env.NVIDIA_API_KEY, process.env.DATABASE_URL].filter(Boolean).join('|');
+  if (process.env.VERCEL) console.warn('SESSION_SECRET не задан — добавьте его в Vercel → Environment Variables');
+  return seed ? createHash('sha256').update('rp-session|' + seed).digest('hex') : 'dev-only-secret-change-me';
+})();
 const GOOGLE_ID = process.env.GOOGLE_CLIENT_ID || '';
 const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 const DEF_CFG = {
@@ -74,7 +80,7 @@ function cleanChar(b, C, old) {
   c.img = img(b.img);
   c.gallery = (Array.isArray(b.gallery) ? b.gallery : []).map(img).filter(Boolean).slice(0, 3);
   c.public = b.public !== false; c.draft = !!b.draft; c.status = b.status === 'hidden' ? 'hidden' : 'ok';
-  if (old) { c.chats = old.chats; c.created = old.created; }
+  if (old) { c.chats = old.chats; c.created = old.created; c.likes = old.likes || 0; }
   if (!c.name) fail(400, 'Укажите имя персонажа');
   if (!c.genres.length) fail(400, 'Выберите хотя бы один жанр');
   if (isRomance(c, C) && c.age < 18) fail(400, 'Романтика и рейтинг 16+ доступны только для персонажей от 18 лет');
@@ -91,7 +97,7 @@ function cleanUni(b, old) {
   if (!u.name) fail(400, 'Укажите название вселенной');
   return u;
 }
-const cleanPersona = (b, id) => { const p = { id }; for (const k of PERSONA_KEYS) p[k] = str(b[k], k === 'bio' || k === 'backstory' ? 2000 : 600).trim(); p.hue = Math.round(Number(b.hue) || 0) % 360; p.img = typeof b.img === 'string' && /^data:image\//.test(b.img) && b.img.length < 400000 ? b.img : ''; if (!p.name) fail(400, 'Укажите имя образа'); return p; };
+const cleanPersona = (b, id) => { const p = { id }; for (const k of PERSONA_KEYS) p[k] = str(b[k], k === 'bio' || k === 'backstory' ? 2000 : 600).trim(); p.hue = Math.round(Number(b.hue) || 0) % 360; p.img = typeof b.img === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(b.img) && b.img.length < 400000 ? b.img : ''; if (!p.name) fail(400, 'Укажите имя образа'); return p; };
 const STORY_TEXT = { title: 120, scenario: 2000, place: 300, mood: 300, backstory: 2000, rules: 1500, summary: 2000 };
 
 // ---------- маршруты ----------
@@ -136,6 +142,26 @@ on('POST', 'auth/login', async (ctx) => {
   return loginResponse(ctx.req, ex.id);
 });
 
+// Восстановление пароля без почтового сервиса.
+// 1) Владелец сайта: почта + новый пароль + код восстановления = ADMIN_PASSWORD из Vercel (знает только владелец).
+// 2) Любой пользователь: администратор задаёт новый пароль в Админ-панель → Система.
+const setPassword = async (email, pw) => {
+  email = str(email, 254).trim().toLowerCase(); pw = String(pw || '');
+  if (pw.length < 6) fail(400, 'Пароль — минимум 6 символов'); if (pw.length > 200) fail(400, 'Слишком длинный пароль');
+  const u = await S.findUserByEmail(email); if (!u) fail(404, 'Аккаунт с такой почтой не найден');
+  const { id, created, ...data } = u; await S.putUser(id, { ...data, pw: hashPw(pw) }); return id;
+};
+const resetTries = new Map(); // ограничение подбора кода: 5 попыток за 15 минут с одного адреса
+on('POST', 'auth/reset', async (ctx) => {
+  const ip = ctx.req.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'local'; const now = Date.now();
+  const t = (resetTries.get(ip) || []).filter((x) => now - x < 15 * 60e3); if (t.length >= 5) fail(429, 'Слишком много попыток. Подождите 15 минут.');
+  const code = process.env.ADMIN_PASSWORD; if (!code) fail(400, 'На сервере не задан ADMIN_PASSWORD — восстановление недоступно');
+  const a = createHash('sha256').update(String(ctx.body.code || '')).digest(), b = createHash('sha256').update(code).digest();
+  if (!timingSafeEqual(a, b)) { t.push(now); resetTries.set(ip, t); await sleep(800); fail(401, 'Неверный код восстановления'); }
+  const id = await setPassword(ctx.body.email, ctx.body.password);
+  return loginResponse(ctx.req, id);
+});
+on('POST', 'admin/user-password', async (ctx) => { needAdmin(ctx); await setPassword(ctx.body.email, ctx.body.password); return json({ ok: true }); });
 on('POST', 'auth/google', async (ctx) => {
   const g = await verifyGoogle(ctx.body.credential, GOOGLE_ID);
   const cur = { ...ctx.user }; delete cur.id; delete cur.created;
@@ -162,15 +188,18 @@ on('POST', 'auth/logout', async ({ req }) => {
 
 on('GET', 'me', async ({ id, user, admin }) => {
   const C = await cfg(); const u = await S.getUsage(id, today()); const L = C.limits[user.plan] || C.limits.free;
-  return json({ user: { id, nick: user.nick, name: user.name || null, age: user.age, plan: user.plan }, auth: authInfo(user), ownerSet: !!C.ownerSub, isOwner: !!user.google && C.ownerSub === user.google, requireLogin: C.requireLogin !== false, admin, cfg: pubCfg(C), usage: { used: u.msgs, limit: admin || !L.msgs ? null : L.msgs, mem: L.mem, delay: L.delay || 0, cps: L.cps || 0 }, ai: { configured: AI.aiConfigured(), model: AI.MODEL, fallback: AI.FALLBACK || null }, db: !!process.env.DATABASE_URL, adminSetup: !!process.env.ADMIN_PASSWORD });
+  return json({ user: { id, nick: user.nick, name: user.name || null, age: user.age, plan: user.plan, bio: user.bio || '', img: user.img || '', favs: user.favs || null, liked: user.liked || [] }, auth: authInfo(user), ownerSet: !!C.ownerSub, isOwner: !!user.google && C.ownerSub === user.google, requireLogin: C.requireLogin !== false, admin, cfg: pubCfg(C), usage: { used: u.msgs, limit: admin || !L.msgs ? null : L.msgs, mem: L.mem, delay: L.delay || 0, cps: L.cps || 0 }, ai: { configured: AI.aiConfigured(), model: AI.activeModel(), fallback: AI.FALLBACK || null }, db: !!process.env.DATABASE_URL, adminSetup: !!process.env.ADMIN_PASSWORD });
 });
 on('PATCH', 'me', async ({ id, user, admin, body }) => {
   const u = { ...user }; delete u.id; delete u.created;
   if (body.name != null) { const n = str(body.name, 40).trim().replace(/\s+/g, ' '); if (n && n.toLowerCase() !== String(u.name || '').toLowerCase()) { checkName(n); if (await handleTaken(n, id)) fail(409, `Имя «${n}» уже занято — выберите другое`); } if (n) u.name = n; }
   if (body.nick != null) { const k = toNick(body.nick); if (k && k.toLowerCase() !== String(u.nick || '').toLowerCase()) { if (k.length < 3) fail(400, 'Никнейм — минимум 3 символа'); if (await handleTaken(k, id)) fail(409, `Никнейм @${k} уже занят — выберите другой`); } if (k) u.nick = k; }
+  if (body.bio != null) u.bio = str(body.bio, 300).trim();
+  if (body.img != null) u.img = typeof body.img === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(body.img) && body.img.length < 300000 ? body.img : '';
+  if (body.favs && typeof body.favs === 'object') { const ids = (a) => [...new Set((Array.isArray(a) ? a : []).map((x) => str(x, 60)).filter(Boolean))].slice(0, 500); u.favs = { chars: ids(body.favs.chars), universes: ids(body.favs.universes), creators: ids(body.favs.creators), stories: ids(body.favs.stories) }; }
   if (admin && PLANS.includes(body.plan)) u.plan = body.plan; // пока оплаты нет — тариф может менять только админ (для проверки)
   if (body.age === 'adult' || body.age === 'teen') { if (!u.age || admin || body.age === 'teen') u.age = body.age; }
-  await S.putUser(id, u); const { pw: _pw, ...pub } = u; return json({ ok: true, user: { id, ...pub } });
+  await S.putUser(id, u); const { pw: _pw, google: _g, ...pub } = u; return json({ ok: true, user: { id, ...pub } });
 });
 on('POST', 'admin/login', async ({ req, body }) => {
   const pw = process.env.ADMIN_PASSWORD; if (!pw) fail(400, 'На сервере не задан ADMIN_PASSWORD');
@@ -203,7 +232,9 @@ on('GET', 'catalog', async ({ id, user, admin }) => {
     chars = [...mc.filter((c) => !ci.has(c.id)), ...chars]; unis = [...mu.filter((u) => !ui.has(u.id)), ...unis];
   }
   if (user.age === 'teen' && !admin) chars = chars.filter((c) => c.owner === id || !isRomance(c, C));
-  return json({ chars: chars.map((c) => pubItem(c, id, admin)), unis: unis.map((u) => pubItem(u, id, admin)), cfg: pubCfg(C) });
+  // Галереи (до 3 изображений base64) в общий каталог не входят — грузятся по запросу персонажа, чтобы каталог был лёгким.
+  const lite = (c) => { const { gallery, ...r } = c; r.gn = Array.isArray(gallery) ? gallery.length : 0; return r; };
+  return json({ chars: chars.map((c) => pubItem(lite(c), id, admin)), unis: unis.map((u) => pubItem(u, id, admin)), cfg: pubCfg(C) });
 });
 on('PUT', 'config', async (ctx) => {
   needAdmin(ctx); const C = await cfg(); const b = ctx.body; const n = { ...C };
@@ -236,6 +267,20 @@ on('PUT', 'chars/:cid', async (ctx) => {
     if (c.universeId) { const u = await S.getUni(c.universeId); if (!u || (u.owner !== id && u.status !== 'ok')) c.universeId = ''; }
   }
   await S.putChar(c); return json({ char: pubItem(await S.getChar(c.id), id, admin) });
+});
+on('GET', 'chars/:cid', async (ctx) => {
+  const c = await S.getChar(ctx.p.cid);
+  if (!c || (!ctx.admin && c.owner !== ctx.id && !(c.public && !c.draft && c.status === 'ok'))) fail(404, 'Персонаж не найден');
+  return json({ char: pubItem(c, ctx.id, ctx.admin) });
+});
+// Лайк: один на аккаунт, счётчик хранится у персонажа и виден всем.
+on('POST', 'chars/:cid/like', async (ctx) => {
+  if (!ctx.admin && !loggedIn(ctx.user)) fail(401, 'Войдите, чтобы ставить лайки');
+  const c = await S.getChar(ctx.p.cid); if (!c || (!ctx.admin && c.owner !== ctx.id && !(c.public && !c.draft && c.status === 'ok'))) fail(404, 'Персонаж не найден');
+  const u = { ...ctx.user }; delete u.id; delete u.created; const set = new Set(u.liked || []); const want = ctx.body.on == null ? !set.has(c.id) : !!ctx.body.on;
+  let d = 0; if (want && !set.has(c.id)) { set.add(c.id); d = 1; } else if (!want && set.has(c.id)) { set.delete(c.id); d = -1; }
+  if (d) { u.liked = [...set].slice(-2000); await S.putUser(ctx.id, u); await S.incLikes(c.id, d); }
+  return json({ liked: set.has(c.id), likes: Math.max(0, (c.likes || 0) + d) });
 });
 on('DELETE', 'chars/:cid', async (ctx) => { const c = await S.getChar(ctx.p.cid); if (!ctx.admin && (!c || c.owner !== ctx.id)) fail(403, 'Удалять можно только своих персонажей'); await S.delChar(ctx.p.cid); return json({ ok: true }); });
 on('PUT', 'unis/:wid', async (ctx) => {
@@ -278,6 +323,8 @@ on('POST', 'stories', async (ctx) => {
   st.title = st.title || 'История с ' + c.name; st.scenario = st.scenario || c.scenario || '';
   st.genres = (Array.isArray(body.genres) && body.genres.length ? body.genres : c.genres).map(String).filter((g) => C.genres.some((x) => x.id === g) && !(teen && rom.has(g))).slice(0, 6);
   if (st.personaId !== 'main' && st.personaId !== 'none' && !(await S.getPersona(id, st.personaId))) st.personaId = 'none';
+  // Вселенная: только опубликованная, своя или (для админа) любая — чужой приватный лор не должен попадать в промпт.
+  if (st.universeId) { const w = await S.getUni(st.universeId); if (!w || (!admin && w.owner !== id && !(w.public && w.status === 'ok'))) st.universeId = ''; }
   await S.putStory(st);
   const persona = await S.getPersona(id, st.personaId);
   const un = userNameOf(st, persona, user);
@@ -421,7 +468,7 @@ on('POST', 'ai/universe', async (ctx) => {
 on('POST', 'reports', async ({ id, body }) => { await S.addReport(id, { id: uid('r_'), kind: body.kind === 'universe' ? 'universe' : 'character', target: str(body.id, 40), reason: str(body.reason, 100), text: str(body.text, 500) }); return json({ ok: true }); });
 on('GET', 'admin/reports', async (ctx) => { needAdmin(ctx); return json({ reports: await S.listReports() }); });
 on('PATCH', 'admin/reports/:rid', async (ctx) => { needAdmin(ctx); await S.setReport(ctx.p.rid, ctx.body.status === 'hidden' ? 'hidden' : 'dismissed'); return json({ ok: true }); });
-on('GET', 'admin/stats', async (ctx) => { needAdmin(ctx); return json({ stats: await S.stats(), ai: { configured: AI.aiConfigured(), model: AI.MODEL, fallback: AI.FALLBACK || null, fast: AI.FAST }, db: !!process.env.DATABASE_URL }); });
+on('GET', 'admin/stats', async (ctx) => { needAdmin(ctx); return json({ stats: await S.stats(), ai: { configured: AI.aiConfigured(), model: AI.activeModel(), fallback: AI.FALLBACK || null, fast: AI.FAST || null, ...(AI.aiConfigured() ? await AI.modelsInfo() : {}) }, db: !!process.env.DATABASE_URL }); });
 
 // ---------- вход ----------
 async function handle(req) {
