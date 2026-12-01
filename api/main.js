@@ -2,7 +2,7 @@
 import { createHmac, randomBytes, timingSafeEqual, createHash, scryptSync } from 'node:crypto';
 import * as AI from '../lib/ai.js';
 import { verifyGoogle } from '../lib/google.js';
-import { systemPrompt, chatMessages, userNameOf, fill, MEMT, REL, stage } from '../lib/prompt.js';
+import { systemPrompt, chatMessages, userNameOf, fill, MEMT, REL, stage, MAX_TOKENS } from '../lib/prompt.js';
 
 let S = null; // хранилище загружается при первом запросе
 const loadStore = async () => (S ||= process.env.DATABASE_URL ? await import('../lib/store-pg.js') : await import('../lib/store-mem.js'));
@@ -18,11 +18,11 @@ const GOOGLE_ID = process.env.GOOGLE_CLIENT_ID || '';
 const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 const DEF_CFG = {
   genres: [{ id: 'Romance', name: 'Романтика', rom: true }, { id: 'Fantasy', name: 'Фэнтези' }, { id: 'Mystery', name: 'Мистика' }, { id: 'Detective', name: 'Детектив' }],
-  autoMod: true, blocked: '', allowSubs: true, memEvery: 2, requireLogin: true,
+  autoMod: true, blocked: '', allowSubs: true, memEvery: 2, requireLogin: true, freePlans: true,
   // msgs: ответов в день (0 = без лимита); delay: секунд «обдумывания»; cps: скорость печати, символов в секунду (0 = мгновенно)
   limits: { free: { msgs: 0, mem: 20, delay: 6, cps: 40 }, premium: { msgs: 0, mem: 80, delay: 0, cps: 0 }, creator: { msgs: 0, mem: 150, delay: 0, cps: 0 } },
 };
-const RATINGS = ['Все возрасты', '13+', '16+'];
+const RATINGS = ['Все возрасты', '13+', '16+', '18+'];
 const CHAR_TEXT = { name: 80, gender: 40, pronouns: 40, tagline: 200, looks: 1500, personality: 1500, bio: 3000, interests: 1000, speech: 1000, behavior: 1000, relations: 1000, greeting: 2000, scenario: 1500, examples: 3000 };
 const UNI_TEXT = { name: 80, desc: 1000, history: 3000, rules: 2000, locations: 2000, events: 2000, orgs: 1500, culture: 1500, lore: 3000, links: 1500 };
 const PERSONA_KEYS = ['name', 'gender', 'pronouns', 'age', 'short', 'hair', 'eyes', 'features', 'clothes', 'height', 'extra', 'traits', 'temper', 'behavior', 'interests', 'habits', 'prefs', 'manner', 'bio', 'backstory', 'occupation', 'hobbies', 'other'];
@@ -47,7 +47,15 @@ const pubCfg = (C) => { const { ownerSub, ownerEmail, ownerAt, ...rest } = C; re
 async function cfg() { const c0 = await S.getCfg(); const c = c0 && c0.subsSet !== 1 ? { ...c0, allowSubs: true } : c0; return { ...DEF_CFG, ...(c || {}), limits: Object.fromEntries(PLANS.map((p) => [p, { ...DEF_CFG.limits[p], ...(c?.limits?.[p] || {}) }])) }; }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const romIds = (C) => new Set(C.genres.filter((g) => g.rom).map((g) => g.id));
-const isRomance = (c, C) => (c.genres || []).some((g) => romIds(C).has(g)) || c.rating === '16+';
+const romGenre = (c, C) => (c.genres || []).some((g) => romIds(C).has(g));
+// Флирт: явный флаг автора; у старых персонажей (без флага) — по романтическому жанру.
+const flirtOf = (c, C) => !!c.flirt || romGenre(c, C) || !!c.nsfw;
+const isRomance = (c, C) => romGenre(c, C) || flirtOf(c, C) || c.rating === '16+' || c.rating === '18+';
+const adultOnly = (c) => !!c.nsfw || c.rating === '18+';
+// Школа: романтика, флирт и 18+ запрещены, если персонаж или сцена связаны со школой (университет и колледж — можно).
+const SCHOOL_RE = /школ(?!а\s+(танц|йог|магии\s+для\s+взросл))|старшекласс|лицеист|гимназист|(^|[^0-9])([1-9]|1[01])\s*-?\s*(й|го|м|ом)?\s*класс[аеу]?([^а-яё]|$)|школота|middle\s*school|high\s*school|highschool|school\s*girl|schoolgirl|school\s*boy|schoolboy|junior\s*high|\bk-?12\b|несовершеннолет|подрост|тинейдж|малолет/i;
+const schoolText = (o, keys) => keys.map((k) => (Array.isArray(o[k]) ? o[k].join(' ') : o[k] || '')).join(' ');
+const SCHOOL_MSG = 'Романтика, флирт и 18+ доступны только для героев от 18 лет, которые учатся в университете или колледже. Упоминания школы, учеников и подростков для таких персонажей запрещены.';
 function modCheck(C, texts) { if (!C.autoMod) return null; const bl = String(C.blocked || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean); const all = texts.join(' ').toLowerCase(); return bl.find((w) => all.includes(w)) || null; }
 
 async function session(req) {
@@ -76,22 +84,28 @@ function cleanChar(b, C, old) {
   c.rating = RATINGS.includes(b.rating) ? b.rating : '13+';
   c.universeId = str(b.universeId, 40);
   c.hue = Math.round(Number(b.hue) || 0) % 360;
-  const img = (v) => (typeof v === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(v) && v.length < 400000 ? v : '');
-  c.img = img(b.img);
-  c.gallery = (Array.isArray(b.gallery) ? b.gallery : []).map(img).filter(Boolean).slice(0, 3);
+  const img = (v, max = 720000) => (typeof v === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(v) && v.length < max ? v : '');
+  c.img = img(b.img); c.thumb = c.img ? img(b.thumb, 220000) : ''; // thumb — уменьшенная копия для карточек каталога
+  c.gallery = (Array.isArray(b.gallery) ? b.gallery : []).map((v) => img(v)).filter(Boolean).slice(0, 3);
   c.public = b.public !== false; c.draft = !!b.draft; c.status = b.status === 'hidden' ? 'hidden' : 'ok';
   if (old) { c.chats = old.chats; c.created = old.created; c.likes = old.likes || 0; }
   if (!c.name) fail(400, 'Укажите имя персонажа');
   if (!c.genres.length) fail(400, 'Выберите хотя бы один жанр');
-  if (isRomance(c, C) && c.age < 18) fail(400, 'Романтика и рейтинг 16+ доступны только для персонажей от 18 лет');
-  if ((c.genres || []).some((g) => romIds(C).has(g)) && c.rating === 'Все возрасты') c.rating = '16+';
+  // Контент 18+: флаги задаёт автор персонажа
+  c.flirt = !!b.flirt || romGenre(c, C); c.nsfw = !!b.nsfw; // романтический жанр = флирт включён
+  if (c.nsfw) { c.flirt = true; c.rating = '18+'; }
+  if (isRomance(c, C)) {
+    if (c.age < 18) fail(400, 'Романтика, флирт и рейтинги 16+/18+ доступны только для персонажей от 18 лет');
+    if (SCHOOL_RE.test(schoolText(c, [...Object.keys(CHAR_TEXT), 'tags']))) fail(400, SCHOOL_MSG);
+    if (c.rating === 'Все возрасты' || c.rating === '13+') c.rating = '16+';
+  }
   return c;
 }
 function cleanUni(b, old) {
   const u = { id: old?.id || uid('w_') };
   for (const [k, n] of Object.entries(UNI_TEXT)) u[k] = str(b[k], n).trim();
   u.hue = Math.round(Number(b.hue) || 0) % 360;
-  u.img = typeof b.img === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(b.img) && b.img.length < 600000 ? b.img : '';
+  u.img = typeof b.img === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(b.img) && b.img.length < 900000 ? b.img : '';
   u.public = b.public !== false; u.status = b.status === 'hidden' ? 'hidden' : 'ok';
   if (old) u.created = old.created;
   if (!u.name) fail(400, 'Укажите название вселенной');
@@ -188,7 +202,7 @@ on('POST', 'auth/logout', async ({ req }) => {
 
 on('GET', 'me', async ({ id, user, admin }) => {
   const C = await cfg(); const u = await S.getUsage(id, today()); const L = C.limits[user.plan] || C.limits.free;
-  return json({ user: { id, nick: user.nick, name: user.name || null, age: user.age, plan: user.plan, bio: user.bio || '', img: user.img || '', favs: user.favs || null, liked: user.liked || [] }, auth: authInfo(user), ownerSet: !!C.ownerSub, isOwner: !!user.google && C.ownerSub === user.google, requireLogin: C.requireLogin !== false, admin, cfg: pubCfg(C), usage: { used: u.msgs, limit: admin || !L.msgs ? null : L.msgs, mem: L.mem, delay: L.delay || 0, cps: L.cps || 0 }, ai: { configured: AI.aiConfigured(), model: AI.activeModel(), fallback: AI.FALLBACK || null }, db: !!process.env.DATABASE_URL, adminSetup: !!process.env.ADMIN_PASSWORD });
+  return json({ user: { id, nick: user.nick, name: user.name || null, age: user.age, plan: user.plan, bio: user.bio || '', img: user.img || '', favs: user.favs || null, liked: user.liked || [] }, auth: authInfo(user), ownerSet: !!C.ownerSub, isOwner: !!user.google && C.ownerSub === user.google, requireLogin: C.requireLogin !== false, admin, cfg: pubCfg(C), usage: { used: u.msgs, limit: admin || !L.msgs ? null : L.msgs, mem: L.mem, delay: L.delay || 0, cps: L.cps || 0 }, ai: { configured: AI.aiConfigured(), model: admin ? AI.activeModel() : null, fallback: admin ? AI.FALLBACK || null : null }, db: !!process.env.DATABASE_URL, adminSetup: !!process.env.ADMIN_PASSWORD });
 });
 on('PATCH', 'me', async ({ id, user, admin, body }) => {
   const u = { ...user }; delete u.id; delete u.created;
@@ -197,7 +211,11 @@ on('PATCH', 'me', async ({ id, user, admin, body }) => {
   if (body.bio != null) u.bio = str(body.bio, 300).trim();
   if (body.img != null) u.img = typeof body.img === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(body.img) && body.img.length < 300000 ? body.img : '';
   if (body.favs && typeof body.favs === 'object') { const ids = (a) => [...new Set((Array.isArray(a) ? a : []).map((x) => str(x, 60)).filter(Boolean))].slice(0, 500); u.favs = { chars: ids(body.favs.chars), universes: ids(body.favs.universes), creators: ids(body.favs.creators), stories: ids(body.favs.stories) }; }
-  if (admin && PLANS.includes(body.plan)) u.plan = body.plan; // пока оплаты нет — тариф может менять только админ (для проверки)
+  if (PLANS.includes(body.plan) && body.plan !== u.plan) {
+    // Пока оплаты нет: тарифы можно включать бесплатно (выключается в Админ-панель → Лимиты). Админ — всегда.
+    if (!admin) { const C = await cfg(); if (C.freePlans === false) fail(403, 'Смена тарифа сейчас недоступна'); if (!loggedIn(u)) fail(401, 'Войдите, чтобы сменить тариф'); }
+    u.plan = body.plan;
+  } // пока оплаты нет — тариф может менять только админ (для проверки)
   if (body.age === 'adult' || body.age === 'teen') { if (!u.age || admin || body.age === 'teen') u.age = body.age; }
   await S.putUser(id, u); const { pw: _pw, google: _g, ...pub } = u; return json({ ok: true, user: { id, ...pub } });
 });
@@ -232,8 +250,9 @@ on('GET', 'catalog', async ({ id, user, admin }) => {
     chars = [...mc.filter((c) => !ci.has(c.id)), ...chars]; unis = [...mu.filter((u) => !ui.has(u.id)), ...unis];
   }
   if (user.age === 'teen' && !admin) chars = chars.filter((c) => c.owner === id || !isRomance(c, C));
+  if (user.age !== 'adult' && !admin) chars = chars.filter((c) => c.owner === id || !adultOnly(c));
   // Галереи (до 3 изображений base64) в общий каталог не входят — грузятся по запросу персонажа, чтобы каталог был лёгким.
-  const lite = (c) => { const { gallery, ...r } = c; r.gn = Array.isArray(gallery) ? gallery.length : 0; return r; };
+  const lite = (c) => { const { gallery, thumb, ...r } = c; r.gn = Array.isArray(gallery) ? gallery.length : 0; if (thumb) { r.img = thumb; r.lite = true; } else if (r.gn) r.lite = true; r.flirt = flirtOf(c, C); return r; };
   return json({ chars: chars.map((c) => pubItem(lite(c), id, admin)), unis: unis.map((u) => pubItem(u, id, admin)), cfg: pubCfg(C) });
 });
 on('PUT', 'config', async (ctx) => {
@@ -242,6 +261,7 @@ on('PUT', 'config', async (ctx) => {
   if (b.autoMod != null) n.autoMod = !!b.autoMod;
   if (b.blocked != null) n.blocked = str(b.blocked, 4000);
   if (b.requireLogin != null) n.requireLogin = !!b.requireLogin;
+  if (b.freePlans != null) n.freePlans = !!b.freePlans;
   if (b.allowSubs != null) { n.allowSubs = !!b.allowSubs; n.subsSet = 1; }
   if (b.memEvery != null) n.memEvery = Math.max(1, Math.min(10, parseInt(b.memEvery) || 2));
   if (b.limits) for (const p of PLANS) if (b.limits[p]) { const x = b.limits[p]; n.limits[p] = { msgs: Math.max(0, parseInt(x.msgs) || 0), mem: Math.max(1, parseInt(x.mem) || 1), delay: Math.max(0, Math.min(25, Number(x.delay) || 0)), cps: Math.max(0, Math.min(2000, parseInt(x.cps) || 0)) }; }
@@ -271,7 +291,9 @@ on('PUT', 'chars/:cid', async (ctx) => {
 on('GET', 'chars/:cid', async (ctx) => {
   const c = await S.getChar(ctx.p.cid);
   if (!c || (!ctx.admin && c.owner !== ctx.id && !(c.public && !c.draft && c.status === 'ok'))) fail(404, 'Персонаж не найден');
-  return json({ char: pubItem(c, ctx.id, ctx.admin) });
+  if (adultOnly(c) && ctx.user.age !== 'adult' && !ctx.admin && c.owner !== ctx.id) fail(403, 'Персонаж 18+');
+  const { thumb, ...full } = c; full.flirt = flirtOf(c, await cfg());
+  return json({ char: pubItem(full, ctx.id, ctx.admin) });
 });
 // Лайк: один на аккаунт, счётчик хранится у персонажа и виден всем.
 on('POST', 'chars/:cid/like', async (ctx) => {
@@ -317,6 +339,8 @@ on('POST', 'stories', async (ctx) => {
   if (!c || (!admin && c.owner !== id && (!c.public || c.draft || c.status !== 'ok'))) fail(404, 'Персонаж не найден');
   const teen = user.age === 'teen';
   if (teen && isRomance(c, C)) fail(403, 'Этот персонаж недоступен для вашей возрастной категории');
+  if (adultOnly(c) && user.age !== 'adult' && !admin) fail(403, 'Персонаж 18+. Подтвердите возраст в Настройках, чтобы начать историю.');
+  if (isRomance(c, C) && SCHOOL_RE.test(schoolText(body, Object.keys(STORY_TEXT)))) fail(400, 'С этим персонажем сюжет не может происходить в школе или со школьниками. Выберите университет, колледж или другое место.');
   const rom = romIds(C);
   const st = { id: uid('s_'), userId: id, charId: c.id, created: Date.now(), updated: Date.now(), personaId: ['main', 'none'].includes(body.personaId) ? body.personaId : str(body.personaId, 40), universeId: str(body.universeId, 40) || c.universeId || '', rel: { fr: 8, sym: 5, tr: 8, love: 0, rom: 0, cl: 4 }, summary: '', turns: 0 };
   for (const [k, n] of Object.entries(STORY_TEXT)) st[k] = str(body[k], n).trim();
@@ -334,7 +358,7 @@ on('POST', 'stories', async (ctx) => {
 });
 const ownStory = async (ctx) => { const st = await S.getStory(ctx.id, ctx.p.sid); if (!st) fail(404, 'История не найдена'); return st; };
 on('GET', 'stories/:sid', async (ctx) => { const st = await ownStory(ctx); return json({ story: { ...st, msgs: await S.listMsgs(st.id), mem: await S.listMem(st.id) } }); });
-on('PATCH', 'stories/:sid', async (ctx) => { const st = await ownStory(ctx); for (const [k, n] of Object.entries(STORY_TEXT)) if (ctx.body[k] != null) st[k] = str(ctx.body[k], n); st.updated = Date.now(); await S.putStory(st); return json({ story: st }); });
+on('PATCH', 'stories/:sid', async (ctx) => { const st = await ownStory(ctx); { const c = await S.getChar(st.charId); if (c && isRomance(c, await cfg()) && SCHOOL_RE.test(schoolText(ctx.body, Object.keys(STORY_TEXT)))) fail(400, 'С этим персонажем сюжет не может происходить в школе или со школьниками.'); } for (const [k, n] of Object.entries(STORY_TEXT)) if (ctx.body[k] != null) st[k] = str(ctx.body[k], n); st.updated = Date.now(); await S.putStory(st); return json({ story: st }); });
 on('DELETE', 'stories/:sid', async (ctx) => { await S.delStory(ctx.id, ctx.p.sid); return json({ ok: true }); });
 
 const ownMsg = async (ctx) => { const m = await S.getMsg(ctx.p.mid); if (!m || !(await S.getStory(ctx.id, m.storyId))) fail(404, 'Сообщение не найдено'); return m; };
@@ -353,10 +377,15 @@ on('DELETE', 'memory/:kid', async (ctx) => { const m = await ownMem(ctx); await 
 on('DELETE', 'stories/:sid/memory', async (ctx) => { const st = await ownStory(ctx); await S.clearMem(st.id); st.summary = ''; await S.putStory(st); return json({ ok: true }); });
 
 // --- ответ персонажа (потоком) ---
+// Вопросы «какая ты модель / ты ИИ?» — персонаж отвечает в образе (вне роли — только через OOC:).
+const IDENTITY_Q = /модел[ьию]|нейросет|нейронк|(^|[^а-яё])ии([^а-яё]|$)|искусственн|(^|[^a-z])ai([^a-z]|$)|(^|[^а-яё])бот(ом|а)?([^а-яё]|$)|chat ?gpt|(^|[^a-z])gpt|llama|nvidia|openai|anthropic|claude|gemini|deepseek|qwen|ассистент|запрограммир|кто тебя (создал|сделал|написал|обучил)|language model|are you (an? )?(ai|bot|model)|what model/i;
+const OOC = /^\s*(ooc\s*:|\(\s*вне роли|\(ooc)/i;
+const lastUserText = (msgs) => { for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === 'u') return msgs[i].text; return ''; };
 on('POST', 'stories/:sid/reply', async (ctx) => {
   await needLogin(ctx); const { id, user, admin, body, req } = ctx; const st = await ownStory(ctx); const C = await cfg();
   const c = await S.getChar(st.charId); if (!c) fail(404, 'Персонаж этой истории удалён');
   const teen = user.age === 'teen'; const L = C.limits[user.plan] || C.limits.free; const day = today();
+  if (adultOnly(c) && user.age !== 'adult' && !admin) fail(403, 'Персонаж 18+. Подтвердите возраст в Настройках.');
   if (!admin && L.msgs > 0) { const u = await S.getUsage(id, day); if (u.msgs >= L.msgs) fail(429, `Дневной лимит ответов исчерпан (${L.msgs}). Он обновится завтра.`); }
   const mode = ['new', 'regen', 'continue'].includes(body.mode) ? body.mode : 'new';
   let msgs = await S.listMsgs(st.id, 60); let userMsgId = '', target = null;
@@ -369,10 +398,16 @@ on('POST', 'stories/:sid/reply', async (ctx) => {
   const persona = await S.getPersona(id, st.personaId); const uni = st.universeId ? await S.getUni(st.universeId) : null; const mem = await S.listMem(st.id);
   const un = userNameOf(st, persona, user); const len = ['short', 'medium', 'long'].includes(body.len) ? body.len : 'medium';
   const genres = Object.fromEntries(C.genres.map((g) => [g.id, g.name]));
-  const system = systemPrompt({ c, st, persona, user, uni, mem, teen, len, genres });
+  // Образ пользователя младше 18 или школьник — романтика и 18+ выключаются для этой истории.
+  const minorPersona = !!persona && ((parseInt(persona.age) > 0 && parseInt(persona.age) < 18) || SCHOOL_RE.test(schoolText(persona, ['age', 'short', 'bio', 'backstory', 'occupation', 'other'])));
+  const system = systemPrompt({ c, st, persona, user, uni, mem, teen, len, genres, content: { flirt: flirtOf(c, C) && !teen && !minorPersona, nsfw: !!c.nsfw && !teen && !minorPersona && user.age === 'adult' } });
   const reminder = mode === 'continue'
     ? `[Продолжи свой последний ответ от лица ${c.name} ровно с того места, где он оборвался. Не повторяй уже написанное — выведи только продолжение.]`
-    : `[Ответь как ${c.name}: оставайся в образе, соблюдай анкету и манеру речи. Пиши только за ${c.name}, не за ${un}.]`;
+    : [`[Ответь как ${c.name}: оставайся в образе, соблюдай анкету и манеру речи. Пиши только за ${c.name}, не за ${un}.`,
+      'Пиши развёрнуто и живо: действия, мимика, жесты, взгляд, румянец, голос, детали обстановки — и реплики.',
+      msgs.some((m) => m.role === 'a') ? 'Вы уже поздоровались — не здоровайся и не представляйся снова, не повторяй прошлые фразы и начала ответов.' : '',
+      IDENTITY_Q.test(lastUserText(msgs)) && !OOC.test(lastUserText(msgs)) ? `Собеседник спрашивает, не программа ли ты. Ты — ${c.name}, живой персонаж: ответь в образе (удивление, шутка, смущение), не называй никаких моделей, компаний и не говори, что ты ИИ или ассистент.` : '',
+    ].filter(Boolean).join(' ') + ']';
   const messages = chatMessages(system, msgs, reminder);
   const aiId = target ? target.id : uid('m_'); const enc = new TextEncoder();
   const promptChars = messages.reduce((a, m) => a + m.content.length, 0);
@@ -398,7 +433,7 @@ on('POST', 'stories/:sid/reply', async (ctx) => {
         }
       })() : null;
       let err = '';
-      try { full = await AI.streamText(messages, { max: len === 'long' ? 1000 : len === 'short' ? 380 : 650, temp: 0.85, stop: [`\n${un}:`, `\n**${un}`], signal: req.signal }, (d) => { if (paced) buf += d; else send(d); }); }
+      try { full = await AI.streamText(messages, { max: MAX_TOKENS[len] || MAX_TOKENS.medium, temp: 0.9, stop: [`\n${un}:`, `\n**${un}`], signal: req.signal }, (d) => { if (paced) buf += d; else send(d); }); }
       catch (e) { err = e.message || 'Ошибка генерации'; }
       done = true; if (pump) await pump;
       if (err) send('\u0000ERR:' + err);
@@ -446,11 +481,19 @@ ${msgs.map((m) => `${m.role === 'u' ? un : c.name}: ${m.text}`).join('\n')}
 });
 
 // --- AI Creator (админ) ---
-const SAFE_GEN = 'Без откровенного сексуального контента. Персонажи романтических жанров — только 18+.';
+const SAFE_GEN = 'В анкете — без откровенных сексуальных описаний. Персонажи с романтикой или флиртом — только взрослые от 18 лет. Если такой персонаж учится — только в университете или колледже (студент/студентка), никогда не в школе: никаких школьников, классов, учителей-и-учеников и подростков.';
 on('POST', 'ai/character', async (ctx) => {
   await canSubmit(ctx); const C = await cfg(); const idea = str(ctx.body.idea, 2000).trim(); if (!idea) fail(400, 'Опишите идею');
-  const r = await AI.completeJSON([{ role: 'user', content: `Создай персонажа для ролевой платформы интерактивных историй по идее: «${idea}». ${SAFE_GEN}
+  const flirt = !!ctx.body.flirt || !!ctx.body.nsfw, nsfw = !!ctx.body.nsfw;
+  if (flirt && SCHOOL_RE.test(idea)) fail(400, SCHOOL_MSG);
+  const extra = nsfw ? ' Автор включил для персонажа флирт и откровенные сцены 18+: сделай его взрослым (18+), чувственным и открытым к романтике; в самой анкете откровенных подробностей не пиши.' : flirt ? ' Автор включил флирт: персонаж взрослый (18+), склонный к флирту и романтике.' : '';
+  const r = await AI.completeJSON([{ role: 'user', content: `Создай персонажа для ролевой платформы интерактивных историй по идее: «${idea}». ${SAFE_GEN}${extra}
 Верни ТОЛЬКО JSON с ключами: name, age (целое число; если есть романтика — не меньше 18), gender, pronouns, tagline (до 120 символов), looks, personality, bio, interests, speech, behavior, relations, greeting (первое сообщение персонажа, действия в *звёздочках*, обращается к {{user}}), scenario (используй {{char}} и {{user}}), examples (2–3 строки диалога вида "{{user}}: …\\n{{char}}: …"), genres (массив из id: ${C.genres.map((g) => `${g.id} (${g.name})`).join(', ')}), tags (3–6 коротких тегов), rating (одно из: ${RATINGS.join(', ')}). Все тексты — живые, конкретные, по-русски, каждое поле 1–3 предложения, без воды.` }], { max: 1500 });
+  if (r && typeof r === 'object') {
+    const romance = flirt || (Array.isArray(r.genres) && r.genres.some((g) => romIds(C).has(g)));
+    if (romance) { r.age = Math.max(18, parseInt(r.age) || 18); if (SCHOOL_RE.test(schoolText(r, Object.keys(CHAR_TEXT)))) fail(502, 'ИИ придумал персонажа со школой — для романтики это запрещено. Нажмите «Сгенерировать» ещё раз.'); }
+    if (nsfw) r.rating = '18+';
+  }
   return json({ char: r });
 });
 on('POST', 'ai/field', async (ctx) => {
