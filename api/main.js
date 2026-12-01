@@ -1,5 +1,5 @@
 // Единая серверная функция AI Roleplay. Все запросы /api/* попадают сюда (см. vercel.json).
-import { createHmac, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual, createHash, scryptSync } from 'node:crypto';
 import * as AI from '../lib/ai.js';
 import { verifyGoogle } from '../lib/google.js';
 import { systemPrompt, chatMessages, userNameOf, fill, MEMT, REL, stage } from '../lib/prompt.js';
@@ -98,18 +98,44 @@ const STORY_TEXT = { title: 120, scenario: 2000, place: 300, mood: 300, backstor
 const routes = [];
 const on = (method, pattern, fn, opt = {}) => routes.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), fn, ...opt });
 const needAdmin = (ctx) => { if (!ctx.admin) fail(403, 'Только для администратора'); };
-const needLogin = async (ctx) => { if (!GOOGLE_ID || ctx.admin || ctx.user.google) return; const C = await cfg(); if (C.requireLogin !== false) fail(401, 'Войдите через Google, чтобы общаться с персонажами'); };
-const authInfo = (u) => ({ google: !!GOOGLE_ID, clientId: GOOGLE_ID || null, loggedIn: !!u.google, email: u.email || null, name: u.gname || null, picture: u.picture || null });
+const loggedIn = (u) => !!(u.google || u.pw);
+const needLogin = async (ctx) => { if (ctx.admin || loggedIn(ctx.user)) return; const C = await cfg(); if (C.requireLogin !== false) fail(401, 'Войдите или зарегистрируйтесь, чтобы общаться с персонажами'); };
+const authInfo = (u) => ({ google: !!GOOGLE_ID, clientId: GOOGLE_ID || null, loggedIn: loggedIn(u), via: u.google ? 'google' : u.pw ? 'email' : null, email: u.email || null, name: u.gname || u.name || null, picture: u.picture || null });
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+const hashPw = (pw, salt = randomBytes(16).toString('hex')) => salt + ':' + scryptSync(String(pw), salt, 32).toString('hex');
+const checkPw = (pw, stored) => { if (!stored) return false; const [salt, h] = stored.split(':'); const a = Buffer.from(hashPw(pw, salt).split(':')[1], 'hex'), b = Buffer.from(h, 'hex'); return a.length === b.length && timingSafeEqual(a, b); };
+const loginResponse = (req, id, extra = {}) => { const h = new Headers({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); h.append('Set-Cookie', cookie(req, 'rp_uid', sign(id), 60 * 60 * 24 * 365 * 3)); return new Response(JSON.stringify({ ok: true, ...extra }), { status: 200, headers: h }); };
+const strip = (u) => { const x = { ...u }; delete x.id; delete x.created; return x; };
+
+on('POST', 'auth/register', async (ctx) => {
+  const email = str(ctx.body.email, 254).trim().toLowerCase(), pw = String(ctx.body.password || ''), name = str(ctx.body.name, 40).trim();
+  if (!EMAIL_RE.test(email)) fail(400, 'Введите корректную почту');
+  if (pw.length < 6) fail(400, 'Пароль — минимум 6 символов');
+  if (pw.length > 200) fail(400, 'Слишком длинный пароль');
+  const ex = await S.findUserByEmail(email);
+  if (ex) fail(409, ex.pw ? 'Эта почта уже зарегистрирована — войдите' : 'Эта почта уже привязана к Google — нажмите «Войти через Google»');
+  const cur = strip(ctx.user); let id = ctx.id;
+  if (loggedIn(cur)) { id = uid('u_'); await S.putUser(id, { nick: 'user' + randomBytes(2).toString('hex'), age: null, plan: 'free', email, pw: hashPw(pw), name: name || email.split('@')[0] }); }
+  else await S.putUser(id, { ...cur, email, pw: hashPw(pw), name: name || (cur.name && cur.name !== 'Гость' ? cur.name : email.split('@')[0]) });
+  return loginResponse(ctx.req, id);
+});
+on('POST', 'auth/login', async (ctx) => {
+  const email = str(ctx.body.email, 254).trim().toLowerCase(), pw = String(ctx.body.password || '');
+  const ex = await S.findUserByEmail(email);
+  if (!ex || !checkPw(pw, ex.pw)) { await new Promise((r) => setTimeout(r, 600)); fail(401, ex && !ex.pw ? 'Этот аккаунт создан через Google — нажмите «Войти через Google»' : 'Неверная почта или пароль'); }
+  if (ex.id !== ctx.id && !loggedIn(ctx.user)) await S.moveUserData(ctx.id, ex.id);
+  return loginResponse(ctx.req, ex.id);
+});
 
 on('POST', 'auth/google', async (ctx) => {
   const g = await verifyGoogle(ctx.body.credential, GOOGLE_ID);
   const cur = { ...ctx.user }; delete cur.id; delete cur.created;
-  const existing = await S.findUserByGoogle(g.sub);
+  const existing = (await S.findUserByGoogle(g.sub)) || (g.email ? await S.findUserByEmail(g.email) : null);
   let id = ctx.id;
   if (existing && existing.id !== ctx.id) {
-    if (!cur.google) await S.moveUserData(ctx.id, existing.id); // истории гостя переходят в аккаунт
+    if (!loggedIn(cur)) await S.moveUserData(ctx.id, existing.id); // истории гостя переходят в аккаунт
     id = existing.id; const e = { ...existing }; delete e.id; delete e.created;
-    await S.putUser(id, { ...e, email: g.email, gname: g.name, picture: g.picture, name: e.name && e.name !== 'Гость' ? e.name : g.name, age: e.age || cur.age || null });
+    await S.putUser(id, { ...e, google: g.sub, email: g.email, gname: g.name, picture: g.picture, name: e.name && e.name !== 'Гость' ? e.name : g.name, age: e.age || cur.age || null });
   } else {
     await S.putUser(id, { ...cur, google: g.sub, email: g.email, gname: g.name, picture: g.picture, name: cur.name && cur.name !== 'Гость' ? cur.name : g.name });
   }
@@ -125,7 +151,7 @@ on('POST', 'auth/logout', async ({ req }) => {
 
 on('GET', 'me', async ({ id, user, admin }) => {
   const C = await cfg(); const u = await S.getUsage(id, today()); const L = C.limits[user.plan] || C.limits.free;
-  return json({ user: { id, nick: user.nick, name: user.name || null, age: user.age, plan: user.plan }, auth: authInfo(user), ownerSet: !!C.ownerSub, isOwner: !!user.google && C.ownerSub === user.google, requireLogin: !!GOOGLE_ID && C.requireLogin !== false, admin, cfg: pubCfg(C), usage: { used: u.msgs, limit: admin || !L.msgs ? null : L.msgs, mem: L.mem, delay: L.delay || 0, cps: L.cps || 0 }, ai: { configured: AI.aiConfigured(), model: AI.MODEL, fallback: AI.FALLBACK || null }, db: !!process.env.DATABASE_URL, adminSetup: !!process.env.ADMIN_PASSWORD });
+  return json({ user: { id, nick: user.nick, name: user.name || null, age: user.age, plan: user.plan }, auth: authInfo(user), ownerSet: !!C.ownerSub, isOwner: !!user.google && C.ownerSub === user.google, requireLogin: C.requireLogin !== false, admin, cfg: pubCfg(C), usage: { used: u.msgs, limit: admin || !L.msgs ? null : L.msgs, mem: L.mem, delay: L.delay || 0, cps: L.cps || 0 }, ai: { configured: AI.aiConfigured(), model: AI.MODEL, fallback: AI.FALLBACK || null }, db: !!process.env.DATABASE_URL, adminSetup: !!process.env.ADMIN_PASSWORD });
 });
 on('PATCH', 'me', async ({ id, user, admin, body }) => {
   const u = { ...user }; delete u.id; delete u.created;
@@ -133,7 +159,7 @@ on('PATCH', 'me', async ({ id, user, admin, body }) => {
   if (body.name != null) u.name = str(body.name, 40).trim() || u.name;
   if (admin && PLANS.includes(body.plan)) u.plan = body.plan; // пока оплаты нет — тариф может менять только админ (для проверки)
   if (body.age === 'adult' || body.age === 'teen') { if (!u.age || admin || body.age === 'teen') u.age = body.age; }
-  await S.putUser(id, u); return json({ ok: true, user: { id, ...u } });
+  await S.putUser(id, u); const { pw: _pw, ...pub } = u; return json({ ok: true, user: { id, ...pub } });
 });
 on('POST', 'admin/login', async ({ req, body }) => {
   const pw = process.env.ADMIN_PASSWORD; if (!pw) fail(400, 'На сервере не задан ADMIN_PASSWORD');
