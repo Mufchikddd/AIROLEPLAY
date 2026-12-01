@@ -554,11 +554,14 @@ ${teen ? 'Пользователь несовершеннолетний: воз�
 }, { slot: 'user' });
 
 // --- генерация аватарки по описанию персонажа или образа ---
+// Стиль ставится В НАЧАЛО промпта и повторяется в конце: FLUX сильнее всего слушает начало описания.
 const IMG_STYLES = {
-  real: 'photorealistic portrait photo, 85mm lens, soft natural light, shallow depth of field, high detail skin',
-  anime: 'anime style illustration, clean line art, expressive eyes, vibrant colors, detailed shading',
-  art: 'digital painting, semi-realistic, cinematic lighting, painterly detail',
+  real: { pre: 'Photorealistic portrait photograph of', post: 'photorealistic, 85mm lens, soft natural light, shallow depth of field, detailed skin', llm: 'a realistic photograph' },
+  anime: { pre: 'Anime style illustration, 2D anime character portrait of', post: '2D anime art, cel shading, clean line art, expressive anime eyes, vibrant colors, NOT a photo, not photorealistic, not 3D', llm: 'a 2D anime illustration (anime character design, not a photo, no camera or photo terms)' },
+  art: { pre: 'Digital painting, semi-realistic fantasy art portrait of', post: 'digital painting, painterly brush strokes, cinematic lighting, artstation style, not a photo', llm: 'a semi-realistic digital painting (not a photo, no camera terms)' },
 };
+// Слова «про фотографию», которые текстовая модель могла вставить, — убираем для рисованных стилей.
+const PHOTO_WORDS = /\b((realistic|detailed|natural) skin( texture)?|photo\w*|realistic|realism|hyper-?real\w*|lifelike|dslr|camera|lens|\d+\s?mm|bokeh|depth of field|raw photo|film grain|skin pores?|real person)\b,?/gi;
 const IMG_DAY_LIMIT = 40;
 on('POST', 'ai/avatar', async (ctx) => {
   const b = ctx.body; const kind = b.kind === 'persona' ? 'persona' : 'char';
@@ -575,9 +578,13 @@ on('POST', 'ai/avatar', async (ctx) => {
   const age = parseInt(d.age) || 0; const style = IMG_STYLES[b.style] ? b.style : 'real';
   const safe = `fully clothed, safe for work, no nudity, no text, no watermark, no logo${age >= 18 ? ', adult' : ''}`;
   // Описание по-русски → короткий английский промпт для модели картинок (так FLUX рисует точнее).
-  const llm = AI.complete([{ role: 'user', content: `Write ONE English prompt (40-70 words) for an image generation model to draw an avatar of this character. Head-and-shoulders portrait, centered, looking at the viewer, natural expression matching the personality, simple atmospheric background. Describe only visible appearance: age look, gender, face, hair, eyes, skin, clothing, accessories, expression, lighting. Never sexualize. Output only the prompt, no quotes.\n\n${text}` }], { max: 220, temp: 0.7 }).catch(() => '');
-  const en = await Promise.race([llm, sleep(15000).then(() => '')]);
-  const base = `${(en || text.replace(/\n/g, '; ')).replace(/^["'«]|["'»]$/g, '').slice(0, 1200)}. ${IMG_STYLES[style]}, ${safe}`;
+  const ST = IMG_STYLES[style];
+  const llm = AI.complete([{ role: 'user', content: `Write ONE English description (35-60 words) of this character's appearance for an image generation model. The picture will be ${ST.llm}. Head-and-shoulders portrait, centered, looking at the viewer, expression matching the personality, simple background. Describe only what is visible: apparent age, gender, face, hair, eyes, clothing, accessories, expression. Do not mention the art style, photography or camera. Never sexualize. Output only the description, no quotes.\n\n${text}` }], { max: 200, temp: 0.7 }).catch(() => '');
+  let en = (await Promise.race([llm, sleep(15000).then(() => '')])) || text.replace(/\n/g, '; ');
+  const lead = /^\s*(a |an )?((close-?up|head-and-shoulders|portrait|picture|image|photo\w*|illustration|drawing|painting)[\s,]*)+of\s+/i;
+  en = en.replace(/^["'«]|["'»]$/g, '').replace(lead, '').slice(0, 1000);
+  if (style !== 'real') en = en.replace(PHOTO_WORDS, '').replace(/\s+,/g, ',').replace(/,\s*(,|$)/g, '$1').replace(/\s{2,}/g, ' ').replace(lead, '');
+  const base = `${ST.pre} ${en.trim().replace(/\.$/, '')}. ${ST.post}, ${safe}`;
   const n = Math.max(1, Math.min(3, parseInt(b.n) || 3));
   const VAR = ['', ', slightly different angle', ', warm light'];
   const deadline = Math.min(Date.now() + 38000, ctx.t0 + 55000);
