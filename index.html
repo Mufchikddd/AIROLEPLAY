@@ -308,7 +308,7 @@ details.panel summary::after{content:"+";float:right;color:var(--mut);font-size:
 @media(prefers-reduced-motion:reduce){.rv{opacity:1!important;transform:none!important;filter:none!important}.memi{opacity:1!important;transform:none!important}.engr{clip-path:none!important}.relv .meter,.relv .stage{opacity:1!important;transform:none!important}.relv .bar i{width:var(--w)!important}.pin2>span{transform:none!important}.orbv .orb{opacity:1!important}.deckv .stk{opacity:1!important;transform:rotate(var(--r))!important}}
 
 #pv{position:fixed;z-index:45;display:none;transform-origin:0 0;transition:transform .42s cubic-bezier(.2,.85,.25,1.05);perspective:900px;--rx:0deg;--ry:0deg;--gx:50%;--gy:30%}
-#pv.on{display:block}#pv.measure{visibility:hidden;transition:none}#pv.measure *{transition:none!important}#pv.measure .pvx{max-height:none!important}
+#pv.on{display:block;cursor:pointer}#pv.measure{visibility:hidden;transition:none}#pv.measure *{transition:none!important}#pv.measure .pvx{max-height:none!important}
 #pv .pvin{border-radius:22px;overflow:hidden;background:linear-gradient(180deg,#1b1b1f,#111113);border:1px solid rgba(255,255,255,.22);box-shadow:0 10px 30px -12px #000;transform:rotateX(var(--rx)) rotateY(var(--ry));transition:transform .25s ease-out,box-shadow .45s;will-change:transform}
 #pv.open .pvin{box-shadow:0 50px 90px -30px #000,0 0 0 1px rgba(255,255,255,.05),0 0 70px -20px rgba(255,255,255,.35)}
 #pv .pvh{position:relative;aspect-ratio:4/3.6;overflow:hidden}
@@ -433,6 +433,8 @@ body.curon #cur,body.curon #curDot{opacity:1}
  .floaters,.hero .hc{will-change:auto}
 }
 
+/* AI Creator в образе */
+.aip summary{cursor:pointer;display:flex;align-items:center;gap:8px}.aip summary b{display:inline-flex;align-items:center;gap:8px;font-weight:500}
 /* переключатель длины ответа под полем ввода */
 .lenpick{display:inline-flex;align-items:center;gap:2px}.lenpick button{border:1px solid transparent;background:none;color:var(--mut);font:inherit;font-size:12px;padding:2px 9px;border-radius:99px;cursor:pointer;min-height:26px}
 .lenpick button:hover{color:var(--ink)}.lenpick button.on{color:#0a0a0a;background:#fff}
@@ -622,6 +624,7 @@ function pvHide(now_){clearTimeout(PV.t);clearTimeout(PV.h);const run=()=>{const
   else{el.classList.remove('on','open');if(card)card.classList.remove('lifted')}};now_?run():PV.h=setTimeout(run,140)}
 function pvShow(card){const c=ch(card.dataset.id);if(!c)return;
  if(!PV.el){PV.el=document.createElement('div');PV.el.id='pv';document.body.append(PV.el);PV.el.addEventListener('mouseenter',()=>clearTimeout(PV.h));PV.el.addEventListener('mouseleave',()=>pvHide());
+   PV.el.addEventListener('click',e=>{if(e.target.closest('[data-act]'))return setTimeout(()=>pvHide(true),0);const id=PV.id;if(!id)return;e.stopPropagation();pvHide(true);A.startWith({id})});
   PV.el.addEventListener('mousemove',e=>{const b=PV.el.getBoundingClientRect(),x=(e.clientX-b.left)/b.width-.5,y=(e.clientY-b.top)/b.height-.5;PV.el.style.setProperty('--rx',(-y*7).toFixed(2)+'deg');PV.el.style.setProperty('--ry',(x*9).toFixed(2)+'deg');PV.el.style.setProperty('--gx',((x+.5)*100).toFixed(0)+'%');PV.el.style.setProperty('--gy',((y+.5)*100).toFixed(0)+'%')})}
  if(PV.card&&PV.card!==card)PV.card.classList.remove('lifted');
  const cut=(t,n)=>{t=String(t||'');return t.length>n?t.slice(0,n).replace(/\s+\S*$/,'')+'…':t};
@@ -637,7 +640,7 @@ function pvShow(card){const c=ch(card.dataset.id);if(!c)return;
  el.style.transition='';card.classList.add('lifted');PV.card=card;PV.id=c.id;
  requestAnimationFrame(()=>{el.style.transform='';el.classList.add('open')})}
 if(canHover){document.addEventListener('mouseover',e=>{const card=e.target.closest('#view .cc[data-act=openChar][data-id]');if(!card){if(!e.target.closest('#pv'))pvHide();return}clearTimeout(PV.h);if(PV.id===card.dataset.id&&PV.el&&PV.el.classList.contains('on'))return;clearTimeout(PV.t);PV.t=setTimeout(()=>{if(card.matches(':hover'))pvShow(card)},230)});
- addEventListener('scroll',()=>pvHide(true),{passive:true});document.addEventListener('click',()=>pvHide(true),true);addEventListener('hashchange',()=>pvHide(true))}
+ addEventListener('scroll',()=>pvHide(true),{passive:true});document.addEventListener('click',e=>{if(!e.target.closest('#pv'))pvHide(true)},true);addEventListener('hashchange',()=>pvHide(true))}
 let HFX=0;
 function heroFx(){const h=$('.hero');if(!h)return;const id=++HFX;
  const ph=['Детектив под дождём ищет того, кто солгал','Старый особняк хранит чужую тайну','Эльфийка-следопыт целится из тумана','Капитан станции ловит сигнал из бездны',...(teen()?[]:['Вампир на балу спрашивает ваше имя','Друг детства решается на признание'])];
@@ -979,6 +982,12 @@ const PF=[['Основное',[['name','Имя'],['gender','Пол'],['pronouns'
 function personaModal(id){P=id?{...per(id)}:{id:null,name:'',hue:Math.round(Math.random()*360),img:''};
  modal(`<h2>${id?'Редактирование образа':'Новый образ'}</h2><p class="sub" style="margin-top:6px">Каждый образ хранится отдельно, со своей фотографией и характеристиками.</p>
  <div class="row" style="margin-bottom:16px"><span id="pImg">${av(P,'a96')}</span><label class="btn s">${ic('plus',14)}Фото или аватар<input type="file" accept="image/*" data-img="persona" hidden></label></div>
+ ${AI?`<details class="panel aip" ${id?'':'open'} style="margin-bottom:16px"><summary><b>${ic('spark',15)} AI Creator — заполнить за меня</b></summary>
+ <p class="note" style="margin:8px 0 12px">Укажите пол и, если хотите, пару слов о себе. Имя, возраст, внешность, характер и историю ИИ придумает сам — потом можно поправить.</p>
+ <div class="fg"><div class="f"><label for="ai_pg">Пол *</label><select class="i" id="ai_pg"><option value="">Выберите</option>${['Мужской','Женский','Другой'].map(g=>`<option ${(P.gender||'').toLowerCase()===g.toLowerCase()?'selected':''}>${g}</option>`).join('')}</select></div>
+ <div class="f"><label for="ai_pp">Местоимения — по желанию</label><input class="i" id="ai_pp" placeholder="он / она / они" value="${esc(P.pronouns||'')}"></div></div>
+ <div class="f"><label for="ai_pi">Как хотите выглядеть и каким быть — по желанию</label><textarea class="i" id="ai_pi" style="min-height:70px" placeholder="Например: высокий, с тёмными волосами, немного дерзкий, работаю баристой"></textarea></div>
+ <button class="btn p" type="button" data-act="aiPersona" id="aiPBtn">${ic('spark',15)}Сгенерировать образ</button></details>`:''}
  <form id="pf" onsubmit="return false">${PF.map(([g,fs])=>`<fieldset><legend>${g}</legend><div class="fg">${fs.map(([k,l,ta])=>`<div class="f" ${ta?'style="grid-column:1/-1"':''}><label for="p_${k}">${l}</label>${ta?`<textarea class="i" id="p_${k}" name="${k}">${esc(P[k]||'')}</textarea>`:`<input class="i" id="p_${k}" name="${k}" value="${esc(P[k]||'')}">`}</div>`).join('')}</div></fieldset>`).join('')}</form>
  <div class="row"><button class="btn p" data-act="savePersona">Сохранить образ</button>${id?`<button class="btn d" data-act="delPersona" data-id="${id}">${ic('trash')}Удалить</button>`:''}<button class="btn g" data-act="close">Отмена</button></div>`,true)}
 async function savePersona(){const f=$('#pf');PF.forEach(g=>g[1].forEach(([k])=>P[k]=f.elements[k].value.trim()));if(!P.name)return toast('Укажите имя образа');
@@ -1113,7 +1122,9 @@ const A={
  wTpl:d=>{syncW();const t=TEMPLATES.find(x=>x.id===d.id);W.tpl=t.id;W.genres=t.g.filter(genOk);W.scenario=t.sc;W.place=t.place;W.mood=t.mood;if(!W.title)W.title=t.ru;render()},
  wStep:d=>{syncW();if(W.step===1&&+d.d>0){const c=ch(W.charId);if(c&&!W.genres.length)W.genres=c.genres.filter(genOk);if(c&&!W.universeId)W.universeId=c.universeId||''}W.step=clamp(W.step+ +d.d,1,4);render();scrollTo(0,0)},
  wStart:()=>{syncW();if(needLogin())return openLogin('Войдите или зарегистрируйтесь, чтобы начать историю.',()=>startStory());startStory()},
- newPersona:d=>{fromWiz=!!d.w;personaModal(null)},editPersona:d=>personaModal(d.id),savePersona,
+ newPersona:d=>{fromWiz=!!d.w;personaModal(null)},aiPersona:async()=>{const gender=$('#ai_pg')?.value,pronouns=($('#ai_pp')?.value||'').trim(),idea=($('#ai_pi')?.value||'').trim();if(!gender)return toast('Выберите пол');const b=$('#aiPBtn');b.disabled=true;b.innerHTML=ic('spark',15)+'Придумываю…';
+ try{const r=(await api('ai/persona',{method:'POST',body:{gender,pronouns,idea}})).persona;const f=$('#pf');if(!f)return;PF.forEach(g=>g[1].forEach(([k])=>{if(r[k]!=null&&f.elements[k])f.elements[k].value=r[k]}));P={...P,...r};const d=b.closest('details');if(d)d.open=false;f.scrollIntoView({behavior:'smooth',block:'start'});toast('Образ готов — проверьте и сохраните')}
+ catch(e){apiErr(e)}finally{if(b.isConnected){b.disabled=false;b.innerHTML=ic('spark',15)+'Сгенерировать заново'}}},editPersona:d=>personaModal(d.id),savePersona,
  delPersona:d=>confirmBox('Удалить образ? Истории с ним продолжатся без образа.',async()=>{try{await api('personas/'+d.id,{method:'DELETE'})}catch(e){return apiErr(e)}S.personas=S.personas.filter(p=>p.id!==d.id);closeModal();render()}),
  newUni:()=>uniModal(null),editUni:d=>uniModal(d.id),saveUni,aiUni:(d,t)=>aiUni(t),
  delUni:d=>confirmBox('Удалить вселенную? Персонажи останутся без мира.',async()=>{try{await dropUni(d.id);if(ADMIN)for(const c of S.chars.filter(c=>c.universeId===d.id))await putChar({...c,universeId:''})}catch(e){return dbFail(e)}closeModal();render()}),
@@ -1208,7 +1219,8 @@ if(canHover){
  addEventListener('mousemove',e=>{mx=e.clientX;my=e.clientY;document.body.classList.add('curon');
   const t=e.target;const tx=t.closest('input:not([type=checkbox]):not([type=file]):not([type=range]),textarea,[contenteditable]');
   const cd=t.closest('#view .cc[data-act=openChar],#view .cc[data-act=openStory],#view .cc[data-act=openUni],#view .sc');
-  if(tx)setState('text');else if(cd){setState('card');lab.textContent=cd.matches('[data-act=openStory]')?'Продолжить':cd.matches('[data-act=openUni]')?'Мир':'Открыть'}
+  const pvc=!tx&&t.closest('#pv.on')&&!t.closest('button,a,[data-act]');
+  if(pvc){setState('card');lab.textContent='Начать'}else if(tx)setState('text');else if(cd){setState('card');lab.textContent=cd.matches('[data-act=openStory]')?'Продолжить':cd.matches('[data-act=openUni]')?'Мир':'Открыть'}
   else if(t.closest('a,button,[data-act],label,select,summary,.chip,input[type=checkbox]'))setState('hov');else setState('');
   const n=performance.now(),sp=Math.hypot(mx-lx,my-ly);if(sp>38&&n-lt>28){lt=n;const d=document.createElement('i');d.className='ctrail';d.style.left=mx+'px';d.style.top=my+'px';document.body.append(d);setTimeout(()=>d.remove(),700)}lx=mx;ly=my},{passive:true});
  document.addEventListener('mouseleave',()=>document.body.classList.remove('curon'));

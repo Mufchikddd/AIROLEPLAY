@@ -507,6 +507,22 @@ on('POST', 'ai/universe', async (ctx) => {
   return json({ uni: r });
 });
 
+// AI Creator образа пользователя: пол (обязательно), местоимения и пожелания — остальное придумывает ИИ.
+on('POST', 'ai/persona', async (ctx) => {
+  await needLogin(ctx); const b = ctx.body;
+  const gender = str(b.gender, 40).trim(); if (!gender) fail(400, 'Укажите пол');
+  const pronouns = str(b.pronouns, 40).trim(), idea = str(b.idea, 1500).trim(); const teen = ctx.user.age === 'teen';
+  const keys = PERSONA_KEYS.filter((k) => !['gender', 'pronouns'].includes(k));
+  const r = await AI.completeJSON([{ role: 'user', content: `Придумай образ пользователя для ролевой платформы — героя, за которого пользователь будет играть в историях с AI-персонажами.
+Пол: ${gender}.${pronouns ? ` Местоимения: ${pronouns}.` : ''}${idea ? ` Пожелания пользователя (внешность, характер, что угодно): «${idea}».` : ' Пожеланий нет — придумай интересный, живой образ сам.'}
+${teen ? 'Пользователь несовершеннолетний: возраст героя — 14–17 лет, без романтических подробностей.' : 'Возраст героя — от 18 лет. Если герой учится — только в университете или колледже, не в школе.'} Без откровенных сексуальных описаний.
+Верни ТОЛЬКО JSON с ключами: ${keys.join(', ')}. Значения — по-русски, живо и конкретно: name — имя (можно с фамилией), age — число лет строкой, short — 1 предложение о герое, hair/eyes/height/clothes — коротко, features/extra — 1–2 предложения, traits/behavior — 1–3 предложения, temper/manner/interests/habits/prefs/occupation/hobbies — коротко, bio и backstory — по 2–4 предложения, other — 1 предложение или пустая строка.` }], { max: 1300 });
+  const p = {}; for (const k of keys) p[k] = str(r?.[k], k === 'bio' || k === 'backstory' ? 2000 : 600).trim();
+  if (!teen && parseInt(p.age) > 0 && parseInt(p.age) < 18) p.age = '18';
+  if (!p.name) fail(502, 'ИИ не придумал имя — нажмите ещё раз');
+  return json({ persona: { ...p, gender, pronouns } });
+});
+
 // --- жалобы и статистика ---
 on('POST', 'reports', async ({ id, body }) => { await S.addReport(id, { id: uid('r_'), kind: body.kind === 'universe' ? 'universe' : 'character', target: str(body.id, 40), reason: str(body.reason, 100), text: str(body.text, 500) }); return json({ ok: true }); });
 on('GET', 'admin/reports', async (ctx) => { needAdmin(ctx); return json({ reports: await S.listReports() }); });
