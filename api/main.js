@@ -12,7 +12,7 @@ const GOOGLE_ID = process.env.GOOGLE_CLIENT_ID || '';
 const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 const DEF_CFG = {
   genres: [{ id: 'Romance', name: 'Романтика', rom: true }, { id: 'Fantasy', name: 'Фэнтези' }, { id: 'Mystery', name: 'Мистика' }, { id: 'Detective', name: 'Детектив' }],
-  autoMod: true, blocked: '', allowSubs: false, memEvery: 2, requireLogin: true,
+  autoMod: true, blocked: '', allowSubs: true, memEvery: 2, requireLogin: true,
   // msgs: ответов в день (0 = без лимита); delay: секунд «обдумывания»; cps: скорость печати, символов в секунду (0 = мгновенно)
   limits: { free: { msgs: 0, mem: 20, delay: 6, cps: 40 }, premium: { msgs: 0, mem: 80, delay: 0, cps: 0 }, creator: { msgs: 0, mem: 150, delay: 0, cps: 0 } },
 };
@@ -38,7 +38,7 @@ const readJson = async (req) => { try { return await req.json(); } catch { retur
 
 const PLANS = ['free', 'premium', 'creator'];
 const pubCfg = (C) => { const { ownerSub, ownerEmail, ownerAt, ...rest } = C; return rest; };
-async function cfg() { const c = await S.getCfg(); return { ...DEF_CFG, ...(c || {}), limits: Object.fromEntries(PLANS.map((p) => [p, { ...DEF_CFG.limits[p], ...(c?.limits?.[p] || {}) }])) }; }
+async function cfg() { const c0 = await S.getCfg(); const c = c0 && c0.subsSet !== 1 ? { ...c0, allowSubs: true } : c0; return { ...DEF_CFG, ...(c || {}), limits: Object.fromEntries(PLANS.map((p) => [p, { ...DEF_CFG.limits[p], ...(c?.limits?.[p] || {}) }])) }; }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const romIds = (C) => new Set(C.genres.filter((g) => g.rom).map((g) => g.id));
 const isRomance = (c, C) => (c.genres || []).some((g) => romIds(C).has(g)) || c.rating === '16+';
@@ -106,17 +106,26 @@ const hashPw = (pw, salt = randomBytes(16).toString('hex')) => salt + ':' + scry
 const checkPw = (pw, stored) => { if (!stored) return false; const [salt, h] = stored.split(':'); const a = Buffer.from(hashPw(pw, salt).split(':')[1], 'hex'), b = Buffer.from(h, 'hex'); return a.length === b.length && timingSafeEqual(a, b); };
 const loginResponse = (req, id, extra = {}) => { const h = new Headers({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); h.append('Set-Cookie', cookie(req, 'rp_uid', sign(id), 60 * 60 * 24 * 365 * 3)); return new Response(JSON.stringify({ ok: true, ...extra }), { status: 200, headers: h }); };
 const strip = (u) => { const x = { ...u }; delete x.id; delete x.created; return x; };
+// Уникальные имена: имя и @ник у зарегистрированных аккаунтов не повторяются (без учёта регистра).
+const NAME_RE = /^[\p{L}\p{N}][\p{L}\p{N} _.-]{1,22}[\p{L}\p{N}]$/u;
+const toNick = (s) => String(s || '').trim().replace(/\s+/g, '_').replace(/[^\p{L}\p{N}_.-]/gu, '').slice(0, 24);
+const handleTaken = async (v, selfId) => { if (!v) return false; const u = await S.findAccountByHandle(String(v).trim().toLowerCase()); return !!u && u.id !== selfId; };
+async function freeHandle(base, selfId, nick = false) { base = (nick ? toNick(base) : String(base || '').trim().slice(0, 20)) || 'user'; if (!(await handleTaken(base, selfId))) return base; for (let i = 0; i < 30; i++) { const v = base.slice(0, 19) + (nick ? '' : ' ') + Math.floor(100 + Math.random() * 9900); if (!(await handleTaken(v, selfId))) return v; } return base + randomBytes(3).toString('hex'); }
+const RESERVED = new Set(['гость', 'guest', 'admin', 'админ', 'администратор', 'airoleplay', 'ai roleplay', 'moderator', 'модератор', 'support', 'поддержка']);
+const checkName = (n) => { if (!NAME_RE.test(n)) fail(400, 'Имя: 3–24 символа — буквы, цифры, пробел, _ . -'); if (RESERVED.has(n.toLowerCase())) fail(400, 'Это имя зарезервировано — выберите другое'); };
 
 on('POST', 'auth/register', async (ctx) => {
-  const email = str(ctx.body.email, 254).trim().toLowerCase(), pw = String(ctx.body.password || ''), name = str(ctx.body.name, 40).trim();
+  const email = str(ctx.body.email, 254).trim().toLowerCase(), pw = String(ctx.body.password || ''), name = str(ctx.body.name, 40).trim().replace(/\s+/g, ' ');
+  checkName(name);
   if (!EMAIL_RE.test(email)) fail(400, 'Введите корректную почту');
   if (pw.length < 6) fail(400, 'Пароль — минимум 6 символов');
   if (pw.length > 200) fail(400, 'Слишком длинный пароль');
   const ex = await S.findUserByEmail(email);
   if (ex) fail(409, ex.pw ? 'Эта почта уже зарегистрирована — войдите' : 'Эта почта уже привязана к Google — нажмите «Войти через Google»');
-  const cur = strip(ctx.user); let id = ctx.id;
-  if (loggedIn(cur)) { id = uid('u_'); await S.putUser(id, { nick: 'user' + randomBytes(2).toString('hex'), age: null, plan: 'free', email, pw: hashPw(pw), name: name || email.split('@')[0] }); }
-  else await S.putUser(id, { ...cur, email, pw: hashPw(pw), name: name || (cur.name && cur.name !== 'Гость' ? cur.name : email.split('@')[0]) });
+  const cur = strip(ctx.user); const id = loggedIn(cur) ? uid('u_') : ctx.id;
+  if ((await handleTaken(name, id)) || (await handleTaken(toNick(name), id))) fail(409, `Имя «${name}» уже занято — выберите другое`);
+  const base = loggedIn(cur) ? { age: null, plan: 'free' } : cur;
+  await S.putUser(id, { ...base, email, pw: hashPw(pw), name, nick: toNick(name) });
   return loginResponse(ctx.req, id);
 });
 on('POST', 'auth/login', async (ctx) => {
@@ -135,9 +144,11 @@ on('POST', 'auth/google', async (ctx) => {
   if (existing && existing.id !== ctx.id) {
     if (!loggedIn(cur)) await S.moveUserData(ctx.id, existing.id); // истории гостя переходят в аккаунт
     id = existing.id; const e = { ...existing }; delete e.id; delete e.created;
-    await S.putUser(id, { ...e, google: g.sub, email: g.email, gname: g.name, picture: g.picture, name: e.name && e.name !== 'Гость' ? e.name : g.name, age: e.age || cur.age || null });
+    await S.putUser(id, { ...e, google: g.sub, email: g.email, gname: g.name, picture: g.picture, name: e.name && e.name !== 'Гость' ? e.name : await freeHandle(g.name, id), age: e.age || cur.age || null });
   } else {
-    await S.putUser(id, { ...cur, google: g.sub, email: g.email, gname: g.name, picture: g.picture, name: cur.name && cur.name !== 'Гость' ? cur.name : g.name });
+    const nm = loggedIn(cur) && cur.name ? cur.name : await freeHandle(g.name || (g.email || '').split('@')[0], id);
+    const nk = loggedIn(cur) && cur.nick ? cur.nick : await freeHandle(nm, id, true);
+    await S.putUser(id, { ...cur, google: g.sub, email: g.email, gname: g.name, picture: g.picture, name: nm, nick: nk });
   }
   const h = new Headers({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   h.append('Set-Cookie', cookie(ctx.req, 'rp_uid', sign(id), 60 * 60 * 24 * 365 * 3));
@@ -155,8 +166,8 @@ on('GET', 'me', async ({ id, user, admin }) => {
 });
 on('PATCH', 'me', async ({ id, user, admin, body }) => {
   const u = { ...user }; delete u.id; delete u.created;
-  if (body.nick != null) u.nick = str(body.nick, 24).replace(/[^\p{L}\p{N}_.-]/gu, '') || u.nick;
-  if (body.name != null) u.name = str(body.name, 40).trim() || u.name;
+  if (body.name != null) { const n = str(body.name, 40).trim().replace(/\s+/g, ' '); if (n && n.toLowerCase() !== String(u.name || '').toLowerCase()) { checkName(n); if (await handleTaken(n, id)) fail(409, `Имя «${n}» уже занято — выберите другое`); } if (n) u.name = n; }
+  if (body.nick != null) { const k = toNick(body.nick); if (k && k.toLowerCase() !== String(u.nick || '').toLowerCase()) { if (k.length < 3) fail(400, 'Никнейм — минимум 3 символа'); if (await handleTaken(k, id)) fail(409, `Никнейм @${k} уже занят — выберите другой`); } if (k) u.nick = k; }
   if (admin && PLANS.includes(body.plan)) u.plan = body.plan; // пока оплаты нет — тариф может менять только админ (для проверки)
   if (body.age === 'adult' || body.age === 'teen') { if (!u.age || admin || body.age === 'teen') u.age = body.age; }
   await S.putUser(id, u); const { pw: _pw, ...pub } = u; return json({ ok: true, user: { id, ...pub } });
@@ -182,10 +193,17 @@ on('POST', 'admin/claim', async ({ user, body }) => {
 });
 on('POST', 'admin/logout', async ({ req }) => json({ ok: true }, 200, { 'Set-Cookie': cookie(req, 'rp_adm', '', 0) }));
 
-on('GET', 'catalog', async ({ user, admin }) => {
+// Что видит пользователь: опубликованное + своё (в любом статусе). Админ видит всё.
+const pubItem = (x, id, admin) => { const { owner, ...r } = x; r.mine = !!owner && owner === id; if (admin) r.owner = owner || null; return r; };
+on('GET', 'catalog', async ({ id, user, admin }) => {
   const C = await cfg(); let chars = await S.listChars(admin); let unis = await S.listUnis(admin);
-  if (user.age === 'teen' && !admin) chars = chars.filter((c) => !isRomance(c, C));
-  return json({ chars, unis, cfg: pubCfg(C) });
+  if (!admin && loggedIn(user)) {
+    const mc = await S.listCharsBy(id), mu = await S.listUnisBy(id);
+    const ci = new Set(chars.map((c) => c.id)), ui = new Set(unis.map((u) => u.id));
+    chars = [...mc.filter((c) => !ci.has(c.id)), ...chars]; unis = [...mu.filter((u) => !ui.has(u.id)), ...unis];
+  }
+  if (user.age === 'teen' && !admin) chars = chars.filter((c) => c.owner === id || !isRomance(c, C));
+  return json({ chars: chars.map((c) => pubItem(c, id, admin)), unis: unis.map((u) => pubItem(u, id, admin)), cfg: pubCfg(C) });
 });
 on('PUT', 'config', async (ctx) => {
   needAdmin(ctx); const C = await cfg(); const b = ctx.body; const n = { ...C };
@@ -193,23 +211,56 @@ on('PUT', 'config', async (ctx) => {
   if (b.autoMod != null) n.autoMod = !!b.autoMod;
   if (b.blocked != null) n.blocked = str(b.blocked, 4000);
   if (b.requireLogin != null) n.requireLogin = !!b.requireLogin;
+  if (b.allowSubs != null) { n.allowSubs = !!b.allowSubs; n.subsSet = 1; }
   if (b.memEvery != null) n.memEvery = Math.max(1, Math.min(10, parseInt(b.memEvery) || 2));
   if (b.limits) for (const p of PLANS) if (b.limits[p]) { const x = b.limits[p]; n.limits[p] = { msgs: Math.max(0, parseInt(x.msgs) || 0), mem: Math.max(1, parseInt(x.mem) || 1), delay: Math.max(0, Math.min(25, Number(x.delay) || 0)), cps: Math.max(0, Math.min(2000, parseInt(x.cps) || 0)) }; }
   await S.setCfg(n); return json({ cfg: pubCfg(n) });
 });
+// Пользователи предлагают персонажей и вселенные — всё уходит на модерацию, публикует админ.
+const authorOf = (u) => ({ nick: u.nick, name: u.name || u.nick });
+async function canSubmit(ctx) {
+  if (ctx.admin) return;
+  if (!loggedIn(ctx.user)) fail(401, 'Войдите или зарегистрируйтесь, чтобы создавать персонажей');
+  const C = await cfg(); if (!C.allowSubs) fail(403, 'Приём персонажей от пользователей сейчас закрыт');
+}
 on('PUT', 'chars/:cid', async (ctx) => {
-  needAdmin(ctx); const C = await cfg(); const old = await S.getChar(ctx.p.cid);
+  await canSubmit(ctx); const { id, admin } = ctx; const C = await cfg(); const old = await S.getChar(ctx.p.cid);
+  if (old && !admin && old.owner !== id) fail(403, 'Это не ваш персонаж');
   const c = cleanChar({ ...ctx.body }, C, old || { id: ctx.p.cid });
   if (!c.draft && c.public) { const w = modCheck(C, Object.keys(CHAR_TEXT).map((k) => c[k])); if (w) fail(400, `Отклонено автомодерацией: запрещённое слово «${w}»`); }
-  await S.putChar(c); return json({ char: await S.getChar(c.id) });
+  if (admin) { if (old?.owner) { c.owner = old.owner; c.author = old.author; } if (['pending', 'rejected'].includes(ctx.body.status)) c.status = ctx.body.status; if (ctx.body.reason != null) c.reason = str(ctx.body.reason, 300); }
+  else {
+    if (!old && (await S.listCharsBy(id)).length >= 30) fail(400, 'Не больше 30 персонажей на аккаунт');
+    if (!old && (await S.listCharsBy(id)).filter((x) => x.status === 'pending').length >= 5) fail(400, 'Не больше 5 персонажей на модерации одновременно');
+    c.owner = id; c.author = authorOf(ctx.user); c.public = true; c.status = c.draft ? 'draft' : 'pending'; c.reason = ''; c.submitted = Date.now();
+    if (c.universeId) { const u = await S.getUni(c.universeId); if (!u || (u.owner !== id && u.status !== 'ok')) c.universeId = ''; }
+  }
+  await S.putChar(c); return json({ char: pubItem(await S.getChar(c.id), id, admin) });
 });
-on('DELETE', 'chars/:cid', async (ctx) => { needAdmin(ctx); await S.delChar(ctx.p.cid); return json({ ok: true }); });
+on('DELETE', 'chars/:cid', async (ctx) => { const c = await S.getChar(ctx.p.cid); if (!ctx.admin && (!c || c.owner !== ctx.id)) fail(403, 'Удалять можно только своих персонажей'); await S.delChar(ctx.p.cid); return json({ ok: true }); });
 on('PUT', 'unis/:wid', async (ctx) => {
-  needAdmin(ctx); const C = await cfg(); const old = await S.getUni(ctx.p.wid); const u = cleanUni(ctx.body, old || { id: ctx.p.wid });
+  await canSubmit(ctx); const { id, admin } = ctx; const C = await cfg(); const old = await S.getUni(ctx.p.wid);
+  if (old && !admin && old.owner !== id) fail(403, 'Это не ваша вселенная');
+  const u = cleanUni(ctx.body, old || { id: ctx.p.wid });
   if (u.public) { const w = modCheck(C, Object.keys(UNI_TEXT).map((k) => u[k])); if (w) fail(400, `Отклонено автомодерацией: «${w}»`); }
-  await S.putUni(u); return json({ uni: await S.getUni(u.id) });
+  if (admin) { if (old?.owner) { u.owner = old.owner; u.author = old.author; } if (['pending', 'rejected'].includes(ctx.body.status)) u.status = ctx.body.status; if (ctx.body.reason != null) u.reason = str(ctx.body.reason, 300); }
+  else {
+    if (!old && (await S.listUnisBy(id)).length >= 10) fail(400, 'Не больше 10 вселенных на аккаунт');
+    u.owner = id; u.author = authorOf(ctx.user); u.public = true; u.status = 'pending'; u.reason = ''; u.submitted = Date.now();
+  }
+  await S.putUni(u); return json({ uni: pubItem(await S.getUni(u.id), id, admin) });
 });
-on('DELETE', 'unis/:wid', async (ctx) => { needAdmin(ctx); await S.delUni(ctx.p.wid); return json({ ok: true }); });
+on('DELETE', 'unis/:wid', async (ctx) => { const u = await S.getUni(ctx.p.wid); if (!ctx.admin && (!u || u.owner !== ctx.id)) fail(403, 'Удалять можно только свои вселенные'); await S.delUni(ctx.p.wid); return json({ ok: true }); });
+// Решение модератора: одобрить или отклонить с причиной (автор увидит её у себя).
+on('POST', 'admin/moderate', async (ctx) => {
+  needAdmin(ctx); const b = ctx.body; const isU = b.kind === 'universe';
+  const x = isU ? await S.getUni(str(b.id, 40)) : await S.getChar(str(b.id, 40)); if (!x) fail(404, 'Не найдено');
+  if (b.action === 'approve') { x.status = 'ok'; x.public = true; x.draft = false; x.reason = ''; x.approved = Date.now(); }
+  else if (b.action === 'reject') { x.status = 'rejected'; x.reason = str(b.reason, 300).trim() || 'Не соответствует правилам платформы'; }
+  else fail(400, 'Неизвестное действие');
+  if (isU) await S.putUni(x); else await S.putChar(x);
+  return json({ ok: true, item: pubItem(x, ctx.id, true) });
+});
 
 on('GET', 'personas', async ({ id }) => json({ personas: await S.listPersonas(id) }));
 on('PUT', 'personas/:pid', async (ctx) => { await needLogin(ctx); const { id, p, body } = ctx; const pe = cleanPersona(body, p.pid); await S.putPersona(id, pe); return json({ persona: pe }); });
@@ -218,7 +269,7 @@ on('DELETE', 'personas/:pid', async ({ id, p }) => { await S.delPersona(id, p.pi
 on('GET', 'stories', async ({ id }) => json({ stories: await S.listStories(id) }));
 on('POST', 'stories', async (ctx) => {
   await needLogin(ctx); const { id, user, admin, body } = ctx; const C = await cfg(); const c = await S.getChar(str(body.charId, 40));
-  if (!c || (!admin && (!c.public || c.draft || c.status !== 'ok'))) fail(404, 'Персонаж не найден');
+  if (!c || (!admin && c.owner !== id && (!c.public || c.draft || c.status !== 'ok'))) fail(404, 'Персонаж не найден');
   const teen = user.age === 'teen';
   if (teen && isRomance(c, C)) fail(403, 'Этот персонаж недоступен для вашей возрастной категории');
   const rom = romIds(C);
@@ -350,18 +401,18 @@ ${msgs.map((m) => `${m.role === 'u' ? un : c.name}: ${m.text}`).join('\n')}
 // --- AI Creator (админ) ---
 const SAFE_GEN = 'Без откровенного сексуального контента. Персонажи романтических жанров — только 18+.';
 on('POST', 'ai/character', async (ctx) => {
-  needAdmin(ctx); const C = await cfg(); const idea = str(ctx.body.idea, 2000).trim(); if (!idea) fail(400, 'Опишите идею');
+  await canSubmit(ctx); const C = await cfg(); const idea = str(ctx.body.idea, 2000).trim(); if (!idea) fail(400, 'Опишите идею');
   const r = await AI.completeJSON([{ role: 'user', content: `Создай персонажа для ролевой платформы интерактивных историй по идее: «${idea}». ${SAFE_GEN}
 Верни ТОЛЬКО JSON с ключами: name, age (целое число; если есть романтика — не меньше 18), gender, pronouns, tagline (до 120 символов), looks, personality, bio, interests, speech, behavior, relations, greeting (первое сообщение персонажа, действия в *звёздочках*, обращается к {{user}}), scenario (используй {{char}} и {{user}}), examples (2–3 строки диалога вида "{{user}}: …\\n{{char}}: …"), genres (массив из id: ${C.genres.map((g) => `${g.id} (${g.name})`).join(', ')}), tags (3–6 коротких тегов), rating (одно из: ${RATINGS.join(', ')}). Все тексты — живые, конкретные, по-русски, каждое поле 1–4 предложения.` }], { max: 1800 });
   return json({ char: r });
 });
 on('POST', 'ai/field', async (ctx) => {
-  needAdmin(ctx); const b = ctx.body; const label = str(b.label, 60); const ch = b.char || {};
+  await canSubmit(ctx); const b = ctx.body; const label = str(b.label, 60); const ch = b.char || {};
   const t = await AI.complete([{ role: 'user', content: `Перепиши поле «${label}» анкеты персонажа ролевой платформы, сохранив согласованность с остальной анкетой. ${SAFE_GEN}\nАнкета:\n${Object.entries(CHAR_TEXT).map(([k]) => (ch[k] && k !== b.key ? `${k}: ${str(ch[k], 800)}` : '')).filter(Boolean).join('\n')}\nТекущее значение: ${str(ch[b.key], 1500) || '—'}\nВыведи только новый текст поля по-русски, 1–4 предложения${b.key === 'greeting' ? ', действия в *звёздочках*' : ''}. Без кавычек и пояснений.` }], { max: 500, temp: 0.9 });
   return json({ text: t.replace(/^["«]|["»]$/g, '') });
 });
 on('POST', 'ai/universe', async (ctx) => {
-  needAdmin(ctx); const u = ctx.body.uni || {};
+  await canSubmit(ctx); const u = ctx.body.uni || {};
   const r = await AI.completeJSON([{ role: 'user', content: `Дополни вымышленную вселенную для ролевых историй. Сохрани то, что уже написано, и заполни пустые поля. ${SAFE_GEN}\nТекущие поля: ${JSON.stringify(Object.fromEntries(Object.keys(UNI_TEXT).map((k) => [k, str(u[k], 800)])))}\nВерни ТОЛЬКО JSON с ключами ${Object.keys(UNI_TEXT).join(', ')} — по-русски, каждое 1–4 предложения.` }], { max: 1800 });
   return json({ uni: r });
 });
