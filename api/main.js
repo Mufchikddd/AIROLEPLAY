@@ -2,7 +2,7 @@
 import { createHmac, randomBytes, timingSafeEqual, createHash, scryptSync } from 'node:crypto';
 import * as AI from '../lib/ai.js';
 import { verifyGoogle } from '../lib/google.js';
-import { generateImage, imageModel, ImageError } from '../lib/image.js';
+import { generateImage, imageModel, ImageError, describeImage } from '../lib/image.js';
 import { systemPrompt, chatMessages, userNameOf, fill, MEMT, REL, stage, MAX_TOKENS } from '../lib/prompt.js';
 
 let S = null; // хранилище загружается при первом запросе
@@ -440,12 +440,12 @@ on('POST', 'stories/:sid/reply', async (ctx) => {
   if (adultOnly(c) && user.age !== 'adult' && !admin) fail(403, 'Персонаж 18+. Подтвердите возраст в Настройках.');
   if (!admin && L.msgs > 0) { const u = await S.getUsage(id, day); if (u.msgs >= L.msgs) fail(429, `Дневной лимит ответов исчерпан (${L.msgs}). Он обновится завтра.`); }
   const mode = ['new', 'regen', 'continue'].includes(body.mode) ? body.mode : 'new';
-  let msgs = await S.listMsgs(st.id, 60); let userMsgId = '', target = null;
+  let msgs = await S.listMsgs(st.id, 60); let userMsgId = '', target = null; const avoid = []; // тексты, которые нельзя повторять
   if (mode === 'new') {
     const text = str(body.text, 4000).trim(); if (!text) fail(400, 'Пустое сообщение');
     const m = { id: uid('m_'), role: 'u', text, t: Date.now() }; await S.addMsg(st.id, m); msgs.push(m); userMsgId = m.id;
   } else if (mode === 'regen') {
-    const l = msgs[msgs.length - 1]; if (l && l.role === 'a' && msgs.length > 1) { await S.delMsg(l.id); msgs.pop(); }
+    const l = msgs[msgs.length - 1]; if (l && l.role === 'a' && msgs.length > 1) { avoid.push(l.text); await S.delMsg(l.id); msgs.pop(); }
   } else { target = msgs[msgs.length - 1]; if (!target || target.role !== 'a') fail(400, 'Нечего продолжать'); }
   const persona = await S.getPersona(id, st.personaId); const uni = st.universeId ? await S.getUni(st.universeId) : null; const mem = await S.listMem(st.id);
   const un = userNameOf(st, persona, user); const len = ['short', 'medium', 'long'].includes(body.len) ? body.len : 'medium';
@@ -458,9 +458,15 @@ on('POST', 'stories/:sid/reply', async (ctx) => {
     : [`[Ответь как ${c.name}: оставайся в образе, соблюдай анкету и манеру речи. Пиши только за ${c.name}, не за ${un}.`,
       'Пиши развёрнуто и живо: действия, мимика, жесты, взгляд, румянец, голос, детали обстановки — и реплики.',
       msgs.some((m) => m.role === 'a') ? 'Вы уже поздоровались — не здоровайся и не представляйся снова, не повторяй прошлые фразы и начала ответов.' : '',
+      (() => { const pa = [...msgs].reverse().find((m) => m.role === 'a'); return pa ? `Твой предыдущий ответ начинался так: «${pa.text.replace(/\s+/g, ' ').slice(0, 140)}…» — НЕ повторяй его ни дословно, ни близко к тексту; напиши новый ответ на последнее сообщение собеседника.` : ''; })(),
       IDENTITY_Q.test(lastUserText(msgs)) && !OOC.test(lastUserText(msgs)) ? `Собеседник спрашивает, не программа ли ты. Ты — ${c.name}, живой персонаж: ответь в образе (удивление, шутка, смущение), не называй никаких моделей, компаний и не говори, что ты ИИ или ассистент.` : '',
     ].filter(Boolean).join(' ') + ']';
   const messages = chatMessages(system, msgs, reminder);
+  // Защита от повторов: начало нового ответа сравниваем с последними ответами персонажа.
+  for (const m of msgs.slice(-8)) if (m.role === 'a') avoid.push(m.text);
+  const norm = (t) => String(t || '').toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9]+/g, ' ').trim();
+  const avoidN = avoid.map(norm).filter((t) => t.length > 30);
+  const isRepeat = (t) => { const n = norm(t); if (n.length < 40) return false; const head = n.slice(0, 120); return avoidN.some((p) => p.includes(head) || (head.length >= 60 && p.startsWith(head.slice(0, 60)))); };
   const aiId = target ? target.id : uid('m_'); const enc = new TextEncoder();
   const promptChars = messages.reduce((a, m) => a + m.content.length, 0);
   // Скорость ответа зависит от тарифа: задержка «обдумывания» и темп печати. Генерация у NVIDIA идёт сразу,
@@ -490,7 +496,24 @@ on('POST', 'stories/:sid/reply', async (ctx) => {
         }
       })() : null;
       let err = '';
-      try { full = await AI.streamText(messages, { max: MAX_TOKENS[len] || MAX_TOKENS.medium, temp: 0.9, stop: [`\n${un}:`, `\n**${un}`], signal: req.signal, deadline: ctx.t0 + 55000 }, (d) => { if (paced) buf += d; else send(d); }); }
+      const emit = (d) => { if (paced) buf += d; else send(d); };
+      try {
+        let msgsNow = messages;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          // первые ~160 символов придерживаем и проверяем на повтор; повтор — тихо отменяем и пишем заново
+          const ab = new AbortController(); let pending = '', released = false, repeated = false;
+          const text = await AI.streamText(msgsNow, { max: MAX_TOKENS[len] || MAX_TOKENS.medium, temp: attempt ? 1.0 : 0.9, stop: [`\n${un}:`, `\n**${un}`], signal: req.signal ? AbortSignal.any([req.signal, ab.signal]) : ab.signal, deadline: ctx.t0 + 55000 }, (d) => {
+            if (released) return emit(d);
+            pending += d;
+            if (pending.length >= 160) { if (isRepeat(pending)) { repeated = true; ab.abort(); } else { released = true; emit(pending); } }
+          });
+          if (req.signal?.aborted) { full = text; break; }
+          if (!repeated && !released && isRepeat(text) && attempt < 2) repeated = true;
+          if (!repeated || attempt === 2) { if (!released) emit(pending || text); full = text; break; }
+          const last = msgsNow[msgsNow.length - 1];
+          msgsNow = [...msgsNow.slice(0, -1), { ...last, content: last.content + `\n[ВАЖНО: ты начал дословно повторять свой прошлый ответ. Не повторяй его. Напиши совершенно НОВЫЙ ответ ${c.name}, который прямо реагирует на последнее сообщение собеседника и двигает сцену дальше.]` }];
+        }
+      }
       catch (e) { err = e.message || 'Ошибка генерации'; }
       finally { await slot.release(); }
       done = true; if (pump) await pump;
@@ -597,7 +620,7 @@ const IMG_STYLES = {
 const PHOTO_WORDS = /\b((realistic|detailed|natural) skin( texture)?|photo\w*|realistic|realism|hyper-?real\w*|lifelike|dslr|camera|lens|\d+\s?mm|bokeh|depth of field|raw photo|film grain|skin pores?|real person)\b,?/gi;
 const IMG_DAY_LIMIT = 40;
 // Сборка английского промпта для FLUX. mode: 'portrait' (аватарка) или 'scene' (снимок момента из истории).
-async function imagePrompt({ f, text, age, style, mode = 'portrait', scene = '' }) {
+async function imagePrompt({ f, text, age, style, mode = 'portrait', scene = '', look = '' }) {
   const ST = IMG_STYLES[style] || IMG_STYLES.real;
   const safe = `fully clothed, safe for work, no nudity, no text, no watermark, no logo${age >= 18 ? ', adult' : ''}`;
   // Пол и возраст переводим сами и ставим в начало — FLUX не понимает русский и без этого рисует «по умолчанию».
@@ -609,7 +632,7 @@ async function imagePrompt({ f, text, age, style, mode = 'portrait', scene = '' 
   const sexTags = sex === 'm' ? 'male, masculine features, handsome man' : sex === 'f' ? 'female, feminine features' : '';
   const keep = `The character is ${subject}${sex ? ` (${sex === 'm' ? 'MALE' : 'FEMALE'} — keep this gender)` : ''}.`;
   const task = mode === 'scene'
-    ? `Write ONE English description (45-75 words) of a single image that captures THIS moment of a story. The picture will be ${ST.llm}. ${keep} Show only this character (the other person is the viewer and is not shown), seen from the viewer's point of view, medium shot. Describe: the character's appearance (consistent with the profile), their pose, gesture, facial expression and what they are doing right now, the setting, lighting and mood of the moment. Do not mention the art style, photography or camera. Keep it tasteful and non-sexual even for romantic moments. Output only the description, no quotes.\n\nCHARACTER PROFILE:\n${text}\n\nTHE MOMENT (from the story):\n${scene}`
+    ? `Write ONE English description (45-75 words) of a single image that captures THIS moment of a story. The picture will be ${ST.llm}. ${keep} Show only this character (the other person is the viewer and is not shown), seen from the viewer's point of view, medium shot. Describe: the character's appearance${look ? ' — it MUST match the AVATAR description exactly (same hair, eyes, face, outfit, colors)' : ' (consistent with the profile)'}, their pose, gesture, facial expression and what they are doing right now, the setting, lighting and mood of the moment. Do not mention the art style, photography or camera. Keep it tasteful and non-sexual even for romantic moments. Output only the description, no quotes.${look ? `\n\nAVATAR (how the character really looks — follow it):\n${look}` : ''}\n\nCHARACTER PROFILE:\n${text}\n\nTHE MOMENT (from the story):\n${scene}`
     : `Write ONE English description (35-60 words) of this character's appearance for an image generation model. The picture will be ${ST.llm}. ${keep} Head-and-shoulders portrait, centered, looking at the viewer, expression matching the personality, simple background. Describe only what is visible: apparent age, gender, face, hair, eyes, clothing, accessories, expression. Do not mention the art style, photography or camera. Never sexualize. Output only the description, no quotes.\n\n${text}`;
   const llm = AI.complete([{ role: 'user', content: task }], { max: 230, temp: 0.7 }).catch(() => '');
   let en = (await Promise.race([llm, sleep(15000).then(() => '')])) || text.replace(/\n/g, '; ');
@@ -620,7 +643,8 @@ async function imagePrompt({ f, text, age, style, mode = 'portrait', scene = '' 
   if (sex === 'f') en = en.replace(/\b(young )?man\b/gi, '$1woman').replace(/\b(boy|guy)\b/gi, 'girl').replace(/\bmale\b/gi, 'female').replace(/\bhe\b/gi, 'she').replace(/\bhis\b/gi, 'her').replace(/\bhim\b/gi, 'her');
   if (style !== 'real') en = en.replace(PHOTO_WORDS, '').replace(/\s+,/g, ',').replace(/,\s*(,|$)/g, '$1').replace(/\s{2,}/g, ' ').replace(lead, '');
   const pre = mode === 'scene' ? ST.pre.replace(/portrait/i, 'scene').replace(/ of$/, ' showing') : ST.pre;
-  return `${pre} ${subject}, ${en.trim().replace(/\.$/, '')}. ${sexTags ? sexTags + ', ' : ''}${ST.post}, ${safe}`;
+  const same = look ? ` Same character as the reference: ${look.replace(/\s+/g, ' ').slice(0, 450)}.` : '';
+  return `${pre} ${subject}, ${en.trim().replace(/\.$/, '')}.${same} ${sexTags ? sexTags + ', ' : ''}${ST.post}, ${safe}`;
 }
 on('POST', 'ai/avatar', async (ctx) => {
   const b = ctx.body; const kind = b.kind === 'persona' ? 'persona' : 'char';
@@ -646,6 +670,21 @@ on('POST', 'ai/avatar', async (ctx) => {
 }, { slot: 'user' });
 
 // --- снимки сцен в истории ---
+// Внешность и стиль берём с аватарки персонажа: модель с «зрением» описывает её один раз, результат хранится у персонажа.
+const LOOK_Q = 'You are helping an artist redraw THIS SAME character in a new scene. Reply in English, compact, exactly two lines.\nLine 1 — "STYLE: anime" if it is a 2D anime/manga/cel-shaded illustration, "STYLE: photo" if it is a realistic photograph, "STYLE: painting" if it is a digital painting, 3D render or semi-realistic art.\nLine 2 — "LOOK: " then gender, apparent age, face, hair (color, length, style, accessories), eyes (color), skin tone, distinctive features, outfit (items and colors). Ignore the background.';
+async function avatarLook(c) {
+  const ref = c.thumb || c.img; const fallback = { look: c.look || '', style: c.artStyle || 'real' };
+  if (!ref) return fallback;
+  const key = createHash('sha1').update(ref).digest('hex').slice(0, 16);
+  if (c.lookFor === key && c.look) return { look: c.look, style: c.lookStyle || c.artStyle || 'real' };
+  const t = await describeImage(ref, LOOK_Q, { deadline: Date.now() + 20000 });
+  if (!t) return fallback;
+  const st = /STYLE:\s*anime/i.test(t) ? 'anime' : /STYLE:\s*photo/i.test(t) ? 'real' : /STYLE:\s*painting/i.test(t) ? 'art' : '';
+  const look = (t.match(/LOOK:\s*([\s\S]+)/i)?.[1] || t).replace(/\s+/g, ' ').trim().slice(0, 600);
+  const full = await S.getChar(c.id); if (full) { full.look = look; full.lookFor = key; full.lookStyle = st; await S.putChar(full); }
+  return { look, style: st || c.artStyle || 'real' };
+}
+
 const sceneAllowed = (ctx, C) => ctx.admin || ctx.user.plan === 'premium' || ctx.user.plan === 'creator' || !!({ ...DEF_CFG.scenes, ...(C.scenes || {}) }).free;
 const stripMarks = (t) => String(t || '').replace(/[*_]/g, '').replace(/\s+/g, ' ').trim();
 on('POST', 'stories/:sid/scene', async (ctx) => {
@@ -661,7 +700,8 @@ on('POST', 'stories/:sid/scene', async (ctx) => {
   const f = (k, n = 300) => str(d[k], n).trim();
   const text = [['Имя', f('name', 80)], ['Возраст', String(c.age)], ['Пол', f('gender', 40)], ['Коротко', f('tagline', 200)], ['Внешность', f('looks', 1200)]].filter(([, v]) => v).map(([l, v]) => `${l}: ${v}`).join('\n');
   const scene = [st.place && `Место: ${st.place}`, st.mood && `Атмосфера: ${st.mood}`, stripMarks(m.text).slice(0, 1600)].filter(Boolean).join('\n');
-  const prompt = await imagePrompt({ f, text, age: c.age, style: c.artStyle || 'real', mode: 'scene', scene });
+  const { look, style } = await avatarLook(c);
+  const prompt = await imagePrompt({ f, text, age: c.age, style, mode: 'scene', scene, look });
   let img; try { img = await generateImage(prompt, { deadline: Math.min(Date.now() + 38000, ctx.t0 + 55000) }); } catch (e) { throw e instanceof ImageError ? new HttpError(e.status, e.message) : e; }
   const mid = await S.addMedia(st.id, img.replace(/^data:image\/\w+;base64,/, '')); await S.setMsgImg(m.id, mid);
   if (!ctx.admin) { u.sceneN = (u.sceneN || 0) + 1; await S.putUser(ctx.id, u); }
