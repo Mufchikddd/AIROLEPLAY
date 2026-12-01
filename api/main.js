@@ -2,7 +2,7 @@
 import { createHmac, randomBytes, timingSafeEqual, createHash, scryptSync } from 'node:crypto';
 import * as AI from '../lib/ai.js';
 import { verifyGoogle } from '../lib/google.js';
-import { generateImage, imageModel, ImageError, describeImage } from '../lib/image.js';
+import { generateImage, imageModel, ImageError, describeImage, visionInfo } from '../lib/image.js';
 import { systemPrompt, chatMessages, userNameOf, fill, MEMT, REL, stage, MAX_TOKENS } from '../lib/prompt.js';
 
 let S = null; // хранилище загружается при первом запросе
@@ -96,7 +96,8 @@ function cleanChar(b, C, old) {
   if (!c.genres.length) fail(400, 'Выберите хотя бы один жанр');
   // Контент 18+: флаги задаёт автор персонажа
   c.flirt = !!b.flirt || romGenre(c, C); c.nsfw = !!b.nsfw;
-  c.artStyle = ['real', 'anime', 'art'].includes(b.artStyle) ? b.artStyle : old?.artStyle || ''; // романтический жанр = флирт включён
+  c.artStyle = ['real', 'anime', 'art'].includes(b.artStyle) ? b.artStyle : old?.artStyle || '';
+  c.sceneStyle = ['real', 'anime', 'art'].includes(b.sceneStyle) ? b.sceneStyle : ''; // '' — автоматически по аватарке // романтический жанр = флирт включён
   if (c.nsfw) { c.flirt = true; c.rating = '18+'; }
   if (isRomance(c, C)) {
     if (c.age < 18) fail(400, 'Романтика, флирт и рейтинги 16+/18+ доступны только для персонажей от 18 лет');
@@ -461,7 +462,9 @@ on('POST', 'stories/:sid/reply', async (ctx) => {
       (() => { const pa = [...msgs].reverse().find((m) => m.role === 'a'); return pa ? `Твой предыдущий ответ начинался так: «${pa.text.replace(/\s+/g, ' ').slice(0, 140)}…» — НЕ повторяй его ни дословно, ни близко к тексту; напиши новый ответ на последнее сообщение собеседника.` : ''; })(),
       IDENTITY_Q.test(lastUserText(msgs)) && !OOC.test(lastUserText(msgs)) ? `Собеседник спрашивает, не программа ли ты. Ты — ${c.name}, живой персонаж: ответь в образе (удивление, шутка, смущение), не называй никаких моделей, компаний и не говори, что ты ИИ или ассистент.` : '',
     ].filter(Boolean).join(' ') + ']';
-  const messages = chatMessages(system, msgs, reminder);
+  const nrm = (t) => String(t || '').toLowerCase().replace(/[^a-zа-яё0-9]+/g, ' ').trim().slice(0, 200);
+  const seenA = new Set(); const forPrompt = msgs.filter((m) => { if (m.role !== 'a' || m === target) return true; const k = nrm(m.text); if (k.length > 40 && seenA.has(k)) return false; seenA.add(k); return true; });
+  const messages = chatMessages(system, forPrompt, reminder);
   // Защита от повторов: начало нового ответа сравниваем с последними ответами персонажа.
   for (const m of msgs.slice(-8)) if (m.role === 'a') avoid.push(m.text);
   const norm = (t) => String(t || '').toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9]+/g, ' ').trim();
@@ -499,17 +502,20 @@ on('POST', 'stories/:sid/reply', async (ctx) => {
       const emit = (d) => { if (paced) buf += d; else send(d); };
       try {
         let msgsNow = messages;
+        const badModels = [];
         for (let attempt = 0; attempt < 3; attempt++) {
-          // первые ~160 символов придерживаем и проверяем на повтор; повтор — тихо отменяем и пишем заново
-          const ab = new AbortController(); let pending = '', released = false, repeated = false;
-          const text = await AI.streamText(msgsNow, { max: MAX_TOKENS[len] || MAX_TOKENS.medium, temp: attempt ? 1.0 : 0.9, stop: [`\n${un}:`, `\n**${un}`], signal: req.signal ? AbortSignal.any([req.signal, ab.signal]) : ab.signal, deadline: ctx.t0 + 55000 }, (d) => {
+          // первые ~160 символов придерживаем и проверяем на повтор; повтор — тихо отменяем и пишем заново другой моделью.
+          // Последняя попытка идёт без проверки — пользователь всегда получает полный ответ, а не обрывок.
+          const ab = new AbortController(); const final = attempt === 2; let pending = '', released = final, repeated = false, usedModel = '';
+          const text = await AI.streamText(msgsNow, { max: MAX_TOKENS[len] || MAX_TOKENS.medium, temp: attempt ? 1.0 : 0.9, stop: [`\n${un}:`, `\n**${un}`], signal: req.signal ? AbortSignal.any([req.signal, ab.signal]) : ab.signal, deadline: ctx.t0 + 55000, exclude: badModels, onModel: (m) => { usedModel = m; } }, (d) => {
             if (released) return emit(d);
             pending += d;
             if (pending.length >= 160) { if (isRepeat(pending)) { repeated = true; ab.abort(); } else { released = true; emit(pending); } }
           });
           if (req.signal?.aborted) { full = text; break; }
           if (!repeated && !released && isRepeat(text) && attempt < 2) repeated = true;
-          if (!repeated || attempt === 2) { if (!released) emit(pending || text); full = text; break; }
+          if (!repeated) { if (!released) emit(pending || text); full = text; break; }
+          if (usedModel) badModels.push(usedModel);
           const last = msgsNow[msgsNow.length - 1];
           msgsNow = [...msgsNow.slice(0, -1), { ...last, content: last.content + `\n[ВАЖНО: ты начал дословно повторять свой прошлый ответ. Не повторяй его. Напиши совершенно НОВЫЙ ответ ${c.name}, который прямо реагирует на последнее сообщение собеседника и двигает сцену дальше.]` }];
         }
@@ -673,7 +679,7 @@ on('POST', 'ai/avatar', async (ctx) => {
 // Внешность и стиль берём с аватарки персонажа: модель с «зрением» описывает её один раз, результат хранится у персонажа.
 const LOOK_Q = 'You are helping an artist redraw THIS SAME character in a new scene. Reply in English, compact, exactly two lines.\nLine 1 — "STYLE: anime" if it is a 2D anime/manga/cel-shaded illustration, "STYLE: photo" if it is a realistic photograph, "STYLE: painting" if it is a digital painting, 3D render or semi-realistic art.\nLine 2 — "LOOK: " then gender, apparent age, face, hair (color, length, style, accessories), eyes (color), skin tone, distinctive features, outfit (items and colors). Ignore the background.';
 async function avatarLook(c) {
-  const ref = c.thumb || c.img; const fallback = { look: c.look || '', style: c.artStyle || 'real' };
+  const ref = c.thumb || c.img; const fallback = { look: c.look || '', style: c.lookStyle || c.artStyle || 'real' };
   if (!ref) return fallback;
   const key = createHash('sha1').update(ref).digest('hex').slice(0, 16);
   if (c.lookFor === key && c.look) return { look: c.look, style: c.lookStyle || c.artStyle || 'real' };
@@ -700,7 +706,7 @@ on('POST', 'stories/:sid/scene', async (ctx) => {
   const f = (k, n = 300) => str(d[k], n).trim();
   const text = [['Имя', f('name', 80)], ['Возраст', String(c.age)], ['Пол', f('gender', 40)], ['Коротко', f('tagline', 200)], ['Внешность', f('looks', 1200)]].filter(([, v]) => v).map(([l, v]) => `${l}: ${v}`).join('\n');
   const scene = [st.place && `Место: ${st.place}`, st.mood && `Атмосфера: ${st.mood}`, stripMarks(m.text).slice(0, 1600)].filter(Boolean).join('\n');
-  const { look, style } = await avatarLook(c);
+  const al = await avatarLook(c); const look = al.look; const style = c.sceneStyle || al.style;
   const prompt = await imagePrompt({ f, text, age: c.age, style, mode: 'scene', scene, look });
   let img; try { img = await generateImage(prompt, { deadline: Math.min(Date.now() + 38000, ctx.t0 + 55000) }); } catch (e) { throw e instanceof ImageError ? new HttpError(e.status, e.message) : e; }
   const mid = await S.addMedia(st.id, img.replace(/^data:image\/\w+;base64,/, '')); await S.setMsgImg(m.id, mid);
@@ -716,7 +722,7 @@ on('GET', 'media/:iid', async (ctx) => {
 on('POST', 'reports', async ({ id, body }) => { await S.addReport(id, { id: uid('r_'), kind: body.kind === 'universe' ? 'universe' : 'character', target: str(body.id, 40), reason: str(body.reason, 100), text: str(body.text, 500) }); return json({ ok: true }); });
 on('GET', 'admin/reports', async (ctx) => { needAdmin(ctx); return json({ reports: await S.listReports() }); });
 on('PATCH', 'admin/reports/:rid', async (ctx) => { needAdmin(ctx); await S.setReport(ctx.p.rid, ctx.body.status === 'hidden' ? 'hidden' : 'dismissed'); return json({ ok: true }); });
-on('GET', 'admin/stats', async (ctx) => { needAdmin(ctx); return json({ queue: await S.qStats(), stats: await S.stats(), ai: { configured: AI.aiConfigured(), model: AI.activeModel(), fallback: AI.FALLBACK || null, fast: AI.FAST || null, ...(AI.aiConfigured() ? await AI.modelsInfo() : {}) }, db: !!process.env.DATABASE_URL }); });
+on('GET', 'admin/stats', async (ctx) => { needAdmin(ctx); return json({ queue: await S.qStats(), stats: await S.stats(), ai: { configured: AI.aiConfigured(), model: AI.activeModel(), fallback: AI.FALLBACK || null, fast: AI.FAST || null, image: imageModel(), ...visionInfo(), ...(AI.aiConfigured() ? await AI.modelsInfo() : {}) }, db: !!process.env.DATABASE_URL }); });
 
 // ---------- вход ----------
 async function handle(req) {
