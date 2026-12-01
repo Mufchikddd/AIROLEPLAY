@@ -1,15 +1,18 @@
 // Единая серверная функция AI Roleplay. Все запросы /api/* попадают сюда (см. vercel.json).
 import { createHmac, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import * as AI from '../lib/ai.js';
+import { verifyGoogle } from '../lib/google.js';
 import { systemPrompt, chatMessages, userNameOf, fill, MEMT, REL, stage } from '../lib/prompt.js';
 
 let S = null; // хранилище загружается при первом запросе
 const loadStore = async () => (S ||= process.env.DATABASE_URL ? await import('../lib/store-pg.js') : await import('../lib/store-mem.js'));
 
 const SECRET = process.env.SESSION_SECRET || 'dev-only-secret-change-me';
+const GOOGLE_ID = process.env.GOOGLE_CLIENT_ID || '';
+const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 const DEF_CFG = {
   genres: [{ id: 'Romance', name: 'Романтика', rom: true }, { id: 'Fantasy', name: 'Фэнтези' }, { id: 'Mystery', name: 'Мистика' }, { id: 'Detective', name: 'Детектив' }],
-  autoMod: true, blocked: '', allowSubs: false, memEvery: 2,
+  autoMod: true, blocked: '', allowSubs: false, memEvery: 2, requireLogin: true,
   // msgs: ответов в день (0 = без лимита); delay: секунд «обдумывания»; cps: скорость печати, символов в секунду (0 = мгновенно)
   limits: { free: { msgs: 0, mem: 20, delay: 6, cps: 40 }, premium: { msgs: 0, mem: 80, delay: 0, cps: 0 }, creator: { msgs: 0, mem: 150, delay: 0, cps: 0 } },
 };
@@ -46,7 +49,7 @@ async function session(req) {
   if (!id) { id = uid('u_'); set.push(cookie(req, 'rp_uid', sign(id), 60 * 60 * 24 * 365 * 3)); }
   let user = await S.getUser(id);
   if (!user) { user = { nick: 'guest' + randomBytes(2).toString('hex'), age: null, plan: 'free' }; await S.putUser(id, user); user = { ...user, id }; }
-  const admin = !!process.env.ADMIN_PASSWORD && unsign(ck.rp_adm) === adminTag();
+  const admin = (!!process.env.ADMIN_PASSWORD && unsign(ck.rp_adm) === adminTag()) || (!!user.google && !!user.email && ADMIN_EMAILS.includes(user.email));
   return { id, user, admin, set };
 }
 
@@ -89,10 +92,34 @@ const STORY_TEXT = { title: 120, scenario: 2000, place: 300, mood: 300, backstor
 const routes = [];
 const on = (method, pattern, fn, opt = {}) => routes.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), fn, ...opt });
 const needAdmin = (ctx) => { if (!ctx.admin) fail(403, 'Только для администратора'); };
+const needLogin = async (ctx) => { if (!GOOGLE_ID || ctx.admin || ctx.user.google) return; const C = await cfg(); if (C.requireLogin !== false) fail(401, 'Войдите через Google, чтобы общаться с персонажами'); };
+const authInfo = (u) => ({ google: !!GOOGLE_ID, clientId: GOOGLE_ID || null, loggedIn: !!u.google, email: u.email || null, name: u.gname || null, picture: u.picture || null });
+
+on('POST', 'auth/google', async (ctx) => {
+  const g = await verifyGoogle(ctx.body.credential, GOOGLE_ID);
+  const cur = { ...ctx.user }; delete cur.id; delete cur.created;
+  const existing = await S.findUserByGoogle(g.sub);
+  let id = ctx.id;
+  if (existing && existing.id !== ctx.id) {
+    if (!cur.google) await S.moveUserData(ctx.id, existing.id); // истории гостя переходят в аккаунт
+    id = existing.id; const e = { ...existing }; delete e.id; delete e.created;
+    await S.putUser(id, { ...e, email: g.email, gname: g.name, picture: g.picture, name: e.name && e.name !== 'Гость' ? e.name : g.name, age: e.age || cur.age || null });
+  } else {
+    await S.putUser(id, { ...cur, google: g.sub, email: g.email, gname: g.name, picture: g.picture, name: cur.name && cur.name !== 'Гость' ? cur.name : g.name });
+  }
+  const h = new Headers({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  h.append('Set-Cookie', cookie(ctx.req, 'rp_uid', sign(id), 60 * 60 * 24 * 365 * 3));
+  return new Response(JSON.stringify({ ok: true, admin: ADMIN_EMAILS.includes(g.email) }), { status: 200, headers: h });
+});
+on('POST', 'auth/logout', async ({ req }) => {
+  const h = new Headers({ 'Content-Type': 'application/json; charset=utf-8' });
+  h.append('Set-Cookie', cookie(req, 'rp_uid', '', 0)); h.append('Set-Cookie', cookie(req, 'rp_adm', '', 0));
+  return new Response('{"ok":true}', { status: 200, headers: h });
+});
 
 on('GET', 'me', async ({ id, user, admin }) => {
   const C = await cfg(); const u = await S.getUsage(id, today()); const L = C.limits[user.plan] || C.limits.free;
-  return json({ user: { id, nick: user.nick, age: user.age, plan: user.plan }, admin, cfg: C, usage: { used: u.msgs, limit: admin || !L.msgs ? null : L.msgs, mem: L.mem, delay: L.delay || 0, cps: L.cps || 0 }, ai: { configured: AI.aiConfigured(), model: AI.MODEL, fallback: AI.FALLBACK || null }, db: !!process.env.DATABASE_URL, adminSetup: !!process.env.ADMIN_PASSWORD });
+  return json({ user: { id, nick: user.nick, name: user.name || null, age: user.age, plan: user.plan }, auth: authInfo(user), requireLogin: !!GOOGLE_ID && C.requireLogin !== false, admin, cfg: C, usage: { used: u.msgs, limit: admin || !L.msgs ? null : L.msgs, mem: L.mem, delay: L.delay || 0, cps: L.cps || 0 }, ai: { configured: AI.aiConfigured(), model: AI.MODEL, fallback: AI.FALLBACK || null }, db: !!process.env.DATABASE_URL, adminSetup: !!process.env.ADMIN_PASSWORD });
 });
 on('PATCH', 'me', async ({ id, user, admin, body }) => {
   const u = { ...user }; delete u.id; delete u.created;
@@ -120,6 +147,7 @@ on('PUT', 'config', async (ctx) => {
   if (Array.isArray(b.genres)) { const g = b.genres.map((x) => ({ id: str(x.id, 40) || uid('g_'), name: str(x.name, 40).trim(), rom: !!x.rom })).filter((x) => x.name); if (g.length) n.genres = g; }
   if (b.autoMod != null) n.autoMod = !!b.autoMod;
   if (b.blocked != null) n.blocked = str(b.blocked, 4000);
+  if (b.requireLogin != null) n.requireLogin = !!b.requireLogin;
   if (b.memEvery != null) n.memEvery = Math.max(1, Math.min(10, parseInt(b.memEvery) || 2));
   if (b.limits) for (const p of PLANS) if (b.limits[p]) { const x = b.limits[p]; n.limits[p] = { msgs: Math.max(0, parseInt(x.msgs) || 0), mem: Math.max(1, parseInt(x.mem) || 1), delay: Math.max(0, Math.min(25, Number(x.delay) || 0)), cps: Math.max(0, Math.min(2000, parseInt(x.cps) || 0)) }; }
   await S.setCfg(n); return json({ cfg: n });
@@ -139,12 +167,12 @@ on('PUT', 'unis/:wid', async (ctx) => {
 on('DELETE', 'unis/:wid', async (ctx) => { needAdmin(ctx); await S.delUni(ctx.p.wid); return json({ ok: true }); });
 
 on('GET', 'personas', async ({ id }) => json({ personas: await S.listPersonas(id) }));
-on('PUT', 'personas/:pid', async ({ id, p, body }) => { const pe = cleanPersona(body, p.pid); await S.putPersona(id, pe); return json({ persona: pe }); });
+on('PUT', 'personas/:pid', async (ctx) => { await needLogin(ctx); const { id, p, body } = ctx; const pe = cleanPersona(body, p.pid); await S.putPersona(id, pe); return json({ persona: pe }); });
 on('DELETE', 'personas/:pid', async ({ id, p }) => { await S.delPersona(id, p.pid); return json({ ok: true }); });
 
 on('GET', 'stories', async ({ id }) => json({ stories: await S.listStories(id) }));
-on('POST', 'stories', async ({ id, user, admin, body }) => {
-  const C = await cfg(); const c = await S.getChar(str(body.charId, 40));
+on('POST', 'stories', async (ctx) => {
+  await needLogin(ctx); const { id, user, admin, body } = ctx; const C = await cfg(); const c = await S.getChar(str(body.charId, 40));
   if (!c || (!admin && (!c.public || c.draft || c.status !== 'ok'))) fail(404, 'Персонаж не найден');
   const teen = user.age === 'teen';
   if (teen && isRomance(c, C)) fail(403, 'Этот персонаж недоступен для вашей возрастной категории');
@@ -183,7 +211,7 @@ on('DELETE', 'stories/:sid/memory', async (ctx) => { const st = await ownStory(c
 
 // --- ответ персонажа (потоком) ---
 on('POST', 'stories/:sid/reply', async (ctx) => {
-  const { id, user, admin, body, req } = ctx; const st = await ownStory(ctx); const C = await cfg();
+  await needLogin(ctx); const { id, user, admin, body, req } = ctx; const st = await ownStory(ctx); const C = await cfg();
   const c = await S.getChar(st.charId); if (!c) fail(404, 'Персонаж этой истории удалён');
   const teen = user.age === 'teen'; const L = C.limits[user.plan] || C.limits.free; const day = today();
   if (!admin && L.msgs > 0) { const u = await S.getUsage(id, day); if (u.msgs >= L.msgs) fail(429, `Дневной лимит ответов исчерпан (${L.msgs}). Он обновится завтра.`); }
@@ -311,7 +339,7 @@ async function handle(req) {
   let res;
   try { res = await r.fn(ctx); }
   catch (e) { res = json({ error: e.message || 'Ошибка сервера' }, e.status || 500); if (!(e instanceof HttpError) && !(e instanceof AI.AiError)) console.error(e); }
-  if (ses.set.length) { const h = new Headers(res.headers); for (const c of ses.set) h.append('Set-Cookie', c); res = new Response(res.body, { status: res.status, headers: h }); }
+  if (ses.set.length && !(res.headers.get('set-cookie') || '').includes('rp_uid=')) { const h = new Headers(res.headers); for (const c of ses.set) h.append('Set-Cookie', c); res = new Response(res.body, { status: res.status, headers: h }); }
   return res;
 }
 

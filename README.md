@@ -46,6 +46,17 @@ ADMIN_PASSWORD=test SESSION_SECRET=dev NVIDIA_API_KEY=nvapi-... node dev-server.
 | `lib/store-pg.js` | Хранилище в Neon Postgres |
 | `lib/store-mem.js` | Хранилище в памяти (для локальной проверки) |
 
+## Вход через Google
+
+1. Откройте [Google Cloud Console](https://console.cloud.google.com/) → создайте проект.
+2. **APIs & Services → OAuth consent screen** (Google Auth Platform → Branding/Audience): тип **External**, название «AI Roleplay», ваша почта поддержки. Опубликуйте приложение (**Publish app**), иначе войти смогут только тестовые пользователи.
+3. **Credentials → Create credentials → OAuth client ID** → тип **Web application**.
+4. **Authorized JavaScript origins**: адрес сайта, например `https://ваш-проект.vercel.app` (и свой домен, если будет). Redirect URI не нужен.
+5. Скопируйте **Client ID** в Vercel → `GOOGLE_CLIENT_ID`. В `ADMIN_EMAILS` впишите свою Gmail. Сделайте Redeploy.
+
+Гости могут смотреть каталог; чтобы начать историю — нужен вход (отключается в Админ-панель → Модерация → «Требовать вход»).
+Истории гостя, начатые до входа, переносятся в аккаунт. С любого устройства после входа видны те же истории и образы.
+
 ## Тарифы и скорость ответа
 
 Лимита сообщений по умолчанию нет. Тарифы отличаются скоростью (настраивается в **Админ-панель → Лимиты**):
