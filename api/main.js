@@ -450,7 +450,7 @@ const SAFE_GEN = 'Без откровенного сексуального ко�
 on('POST', 'ai/character', async (ctx) => {
   await canSubmit(ctx); const C = await cfg(); const idea = str(ctx.body.idea, 2000).trim(); if (!idea) fail(400, 'Опишите идею');
   const r = await AI.completeJSON([{ role: 'user', content: `Создай персонажа для ролевой платформы интерактивных историй по идее: «${idea}». ${SAFE_GEN}
-Верни ТОЛЬКО JSON с ключами: name, age (целое число; если есть романтика — не меньше 18), gender, pronouns, tagline (до 120 символов), looks, personality, bio, interests, speech, behavior, relations, greeting (первое сообщение персонажа, действия в *звёздочках*, обращается к {{user}}), scenario (используй {{char}} и {{user}}), examples (2–3 строки диалога вида "{{user}}: …\\n{{char}}: …"), genres (массив из id: ${C.genres.map((g) => `${g.id} (${g.name})`).join(', ')}), tags (3–6 коротких тегов), rating (одно из: ${RATINGS.join(', ')}). Все тексты — живые, конкретные, по-русски, каждое поле 1–4 предложения.` }], { max: 1800 });
+Верни ТОЛЬКО JSON с ключами: name, age (целое число; если есть романтика — не меньше 18), gender, pronouns, tagline (до 120 символов), looks, personality, bio, interests, speech, behavior, relations, greeting (первое сообщение персонажа, действия в *звёздочках*, обращается к {{user}}), scenario (используй {{char}} и {{user}}), examples (2–3 строки диалога вида "{{user}}: …\\n{{char}}: …"), genres (массив из id: ${C.genres.map((g) => `${g.id} (${g.name})`).join(', ')}), tags (3–6 коротких тегов), rating (одно из: ${RATINGS.join(', ')}). Все тексты — живые, конкретные, по-русски, каждое поле 1–3 предложения, без воды.` }], { max: 1500 });
   return json({ char: r });
 });
 on('POST', 'ai/field', async (ctx) => {
