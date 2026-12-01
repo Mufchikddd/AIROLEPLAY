@@ -1,0 +1,1043 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Roleplay</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Inter+Tight:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: тихий монохромный премиум, как дорогая web3-витрина: много воздуха, тонкие линии, ничего лишнего.
+   IDEA: ночная обсерватория историй: над горизонтом светится «планета», персонажи — созвездия на сетке.
+   PICTURE: hero с градиентным заголовком и дугой-горизонтом, лента персонажей с одной «светящейся» белой карточкой, бенто-блок возможностей.
+   COLOUR and TYPE: чёрный #09090a, графит, белый как единственный акцент; Inter Tight 300 для крупных заголовков с градиентом белый→серый, Inter для текста.
+   LAYOUT: верхняя шапка с навигацией по центру и белой кнопкой справа, контент до 1240px, на телефоне нижняя панель. */
+:root{color-scheme:dark;--bg:#09090a;--bg2:#0e0e10;--card:#131315;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.15);--ink:#f4f4f5;--mut:#8b8b93;--acc:#ffffff;--ok:#e4e4e7;--bad:#f87171;--warn:#d4d4d8;--r:20px;--glass:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.012))}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(55% 38% at 0 0,rgba(255,255,255,.11),transparent 70%),var(--bg);background-attachment:fixed;color:var(--ink);font:15px/1.6 Inter,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);background-size:96px 96px;mask-image:radial-gradient(ellipse 80% 60% at 50% 0,#000 30%,transparent 80%)}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:#e4e4e7}
+.ic{flex:none;display:block}
+.app{min-height:100dvh;display:flex;flex-direction:column}
+.top{position:sticky;top:0;z-index:20;height:68px;display:flex;align-items:center;gap:14px;padding:0 max(3vw,16px);background:rgba(9,9,10,.78);backdrop-filter:blur(16px);border-bottom:1px solid var(--line)}
+.logo{display:flex;align-items:center;gap:10px;font:600 17px "Inter Tight",Inter,sans-serif;letter-spacing:-.01em;text-decoration:none;color:var(--ink);white-space:nowrap}
+.top>*{flex-shrink:0}.top .srch{flex-shrink:1}.tnav{flex-shrink:1;display:flex;gap:2px;margin:0 auto;overflow-x:auto;scrollbar-width:none}
+.tnav a{color:var(--mut);text-decoration:none;font-size:14px;padding:8px 12px;border-radius:99px;white-space:nowrap}
+.tnav a:hover{color:var(--ink)}.tnav a.on{color:var(--ink);background:rgba(255,255,255,.06)}
+.srch{width:230px;display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.035);border:1px solid var(--line);border-radius:99px;padding:0 14px;height:40px;color:var(--mut)}
+.srch input{flex:1;background:none;border:0;outline:0;font-size:15px;color:var(--ink)}
+.icb{position:relative;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--ink);cursor:pointer;text-decoration:none;flex:none}
+.icb .bd{position:absolute;top:7px;right:8px;width:8px;height:8px;border-radius:50%;background:#fff;box-shadow:0 0 10px #fff}
+.avb{padding:0;border:1px solid var(--line2);border-radius:50%;background:none;cursor:pointer;flex:none}
+#acc{position:fixed;top:74px;right:max(3vw,16px);z-index:40;width:260px;background:#141416;border:1px solid var(--line2);border-radius:18px;padding:8px;box-shadow:0 30px 60px -20px #000;animation:up .18s}
+#acc .hd{display:flex;gap:10px;align-items:center;padding:10px;border-bottom:1px solid var(--line);margin-bottom:6px}
+#acc .hd small{display:block;color:var(--mut);font-size:12.5px}
+#acc a{display:flex;gap:10px;align-items:center;padding:9px 10px;border-radius:10px;color:#d4d4d8;text-decoration:none;font-size:14px}
+#acc a:hover{background:rgba(255,255,255,.05);color:#fff}
+.aist{font-size:12.5px;color:var(--mut);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;background:#71717a}.dot.ok{background:#fff;box-shadow:0 0 8px #fff}.dot.bad{background:var(--bad)}
+.main{flex:1;display:flex;flex-direction:column}
+#view{flex:1;padding:28px max(3vw,16px) 48px;max-width:1240px;width:100%;margin:0 auto}
+h1{font:300 clamp(28px,3.6vw,46px)/1.08 "Inter Tight",Inter,sans-serif;letter-spacing:-.035em;margin:0 0 8px;text-wrap:balance;background:linear-gradient(180deg,#fff 30%,#9a9aa3);-webkit-background-clip:text;background-clip:text;color:transparent}
+h2{font:400 21px/1.2 "Inter Tight",Inter,sans-serif;margin:0;letter-spacing:-.02em}
+h3{font-size:14.5px;font-weight:600;margin:0 0 6px}
+.sub{color:var(--mut);margin:0 0 22px;max-width:68ch;font-size:14.5px}
+.pill{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line2);background:rgba(255,255,255,.04);border-radius:99px;padding:5px 14px;font-size:12.5px;color:#d4d4d8;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:0 20px;border-radius:99px;border:1px solid var(--line2);background:rgba(255,255,255,.04);font-weight:500;font-size:14px;cursor:pointer;text-decoration:none;color:var(--ink);white-space:nowrap;transition:background .2s,box-shadow .2s}
+.btn:hover{background:rgba(255,255,255,.08)}
+.btn.p{background:#fff;border-color:#fff;color:#0a0a0a;font-weight:600;box-shadow:0 0 0 4px rgba(255,255,255,.06),0 10px 34px -8px rgba(255,255,255,.45)}
+.btn.p:hover{background:#e9e9ec}
+.btn.s{min-height:34px;padding:0 13px;font-size:13px}
+.btn.g{background:none;border-color:transparent;color:var(--mut)}.btn.g:hover{color:var(--ink);background:rgba(255,255,255,.05)}
+.btn.d{color:var(--bad)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.sp{flex:1}
+.sec{margin:44px 0 16px;display:flex;align-items:baseline;gap:12px}
+.sec h2{font-size:24px}.sec small{color:var(--mut)}
+.rail{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(178px,200px);gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px;scrollbar-width:thin;scrollbar-color:#333 transparent}
+.rail>*{scroll-snap-align:start}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(186px,1fr));gap:14px}
+.cc{background:var(--glass),var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;cursor:pointer;transition:transform .25s,border-color .25s,box-shadow .25s;display:flex;flex-direction:column;box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+.cc:hover{transform:translateY(-3px);border-color:var(--line2);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 20px 40px -20px rgba(255,255,255,.12)}
+.cc .cv{position:relative;aspect-ratio:4/4.4;overflow:hidden;margin:6px 6px 0;border-radius:15px}
+.cc .cv .av{width:100%;height:100%;border-radius:0}
+.cc .cv::after{content:"";position:absolute;inset:45% 0 0;background:linear-gradient(transparent,rgba(19,19,21,.96))}
+.cc .rt{position:absolute;top:8px;left:8px;z-index:1;font-size:11px;font-weight:600;background:rgba(9,9,10,.65);border:1px solid var(--line2);padding:1px 8px;border-radius:99px;backdrop-filter:blur(6px)}
+.cc .bd{padding:0 13px 13px;margin-top:-30px;position:relative;z-index:1;display:flex;flex-direction:column;gap:4px;flex:1}
+.cc b{font:500 16px/1.2 "Inter Tight",Inter,sans-serif;letter-spacing:-.01em}
+.cc p{margin:0;color:var(--mut);font-size:12.5px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.meta{display:flex;gap:10px;color:var(--mut);font-size:12px;align-items:center;margin-top:auto;padding-top:8px}
+.meta span{display:flex;gap:4px;align-items:center}
+.av{display:block;object-fit:cover;border-radius:50%;background:var(--card);filter:grayscale(1)}
+svg.av{filter:none}
+.a28{width:28px;height:28px}.a36{width:36px;height:36px}.a44{width:44px;height:44px}.a64{width:64px;height:64px}.a96{width:96px;height:96px}
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.chip{border:1px solid var(--line);background:rgba(255,255,255,.03);border-radius:99px;padding:6px 14px;font-size:13px;cursor:pointer;color:var(--mut);min-height:34px}
+.chip:hover{color:var(--ink);border-color:var(--line2)}
+.chip.on{background:#fff;border-color:#fff;color:#0a0a0a;font-weight:600}
+.tag{font-size:12px;color:#d4d4d8;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:99px;padding:1px 9px;white-space:nowrap}
+.panel{background:var(--glass),var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px;box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+/* hero */
+.hero{position:relative;text-align:center;padding:clamp(40px,7vw,90px) 16px 0;margin:-28px calc(-1*max(3vw,16px)) 0;overflow:hidden}
+.hero .big{font-size:clamp(34px,5.4vw,64px);line-height:1.04;margin:18px auto 16px;max-width:15ch}
+.hero .lead{color:var(--mut);max-width:58ch;margin:0 auto 28px;font-size:15px}
+.hero .row{justify-content:center}
+.star{position:absolute;width:3px;height:3px;border-radius:50%;background:#fff;box-shadow:0 0 8px 1px rgba(255,255,255,.8);animation:tw 4s ease-in-out infinite}
+@keyframes tw{50%{opacity:.25}}
+.horizon{position:relative;height:clamp(90px,12vw,150px);margin-top:clamp(40px,6vw,70px)}
+.horizon::before{content:"";position:absolute;left:50%;top:0;width:170%;aspect-ratio:1;transform:translateX(-50%);border-radius:50%;border-top:1px solid rgba(255,255,255,.55);background:radial-gradient(50% 50% at 50% 50%,#0b0b0c 96%,transparent),#0b0b0c;box-shadow:0 -1px 40px rgba(255,255,255,.18),inset 0 30px 60px -30px rgba(255,255,255,.22)}
+.horizon::after{content:"";position:absolute;left:50%;top:-90px;width:70%;height:180px;transform:translateX(-50%);background:radial-gradient(closest-side,rgba(255,255,255,.13),transparent);pointer-events:none}
+.cen{position:relative;z-index:1;margin:-40px auto 0;max-width:1240px;padding:0 max(3vw,16px)}
+.hero{padding-bottom:70px!important}.hero::after{content:"";position:absolute;left:0;right:0;bottom:0;height:140px;background:linear-gradient(transparent,var(--bg));pointer-events:none}
+.cen h2{font-size:clamp(20px,2.4vw,26px);margin:14px 0 22px;color:#e4e4e7}
+.strip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+.sc{display:flex;align-items:center;justify-content:center;gap:10px;height:64px;padding:0 12px;border-radius:14px;border:1px solid var(--line);background:var(--glass),var(--card);cursor:pointer;color:#d4d4d8;font:500 14.5px "Inter Tight",Inter,sans-serif;transition:.25s}
+.sc span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sc:hover{border-color:var(--line2);color:#fff}
+.sc.hl{background:#fff;color:#0a0a0a;border-color:#fff;transform:scale(1.05);box-shadow:0 0 40px -6px rgba(255,255,255,.5)}
+.secc{text-align:center;margin:70px 0 26px}
+.secc h2{font:300 clamp(28px,4vw,46px)/1.08 "Inter Tight",Inter,sans-serif;letter-spacing:-.035em;margin:16px 0 10px;background:linear-gradient(90deg,#8d8d96,#fff 50%,#8d8d96);-webkit-background-clip:text;background-clip:text;color:transparent}
+.secc p{color:var(--mut);max-width:56ch;margin:0 auto}
+.bento{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px}
+.bx{grid-column:span 7;min-height:300px;display:flex;flex-direction:column;overflow:hidden;padding:20px}
+.bx:nth-child(2),.bx:nth-child(3){grid-column:span 5}
+.bx .ttl{display:flex;gap:12px;align-items:flex-start;margin-bottom:16px}
+.bx .ttl i{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;background:rgba(255,255,255,.06);border:1px solid var(--line2);flex:none}
+.bx .ttl b{display:block;font:500 16px "Inter Tight",Inter,sans-serif}.bx .ttl small{color:var(--mut);font-size:12.5px;line-height:1.45;display:block;margin-top:2px}
+.vis{flex:1;position:relative;border-radius:14px;border:1px solid var(--line);background:rgba(0,0,0,.25);overflow:hidden;min-height:170px}
+.orb{position:absolute;left:50%;top:100%;border-radius:50%;border:1px solid var(--line2);transform:translate(-50%,-50%)}
+.orb.o1{width:320px;height:320px}.orb.o2{width:220px;height:220px;background:radial-gradient(circle,rgba(255,255,255,.06),transparent 70%)}.orb.o3{width:120px;height:120px;background:rgba(255,255,255,.04)}
+.odot{position:absolute;transform:translate(-50%,-50%);border:1px solid var(--line2);border-radius:50%;padding:2px;background:#0e0e10}
+.stk{position:absolute;width:44%;aspect-ratio:3/4;border-radius:14px;border:1px solid var(--line2);background:linear-gradient(160deg,#2a2a2e,#0f0f11);box-shadow:0 20px 40px -10px #000;padding:10px;display:flex;flex-direction:column;justify-content:flex-end;font-size:12px;color:#d4d4d8}
+.stk .av{width:34px;height:34px;margin-bottom:auto}
+.foot{margin-top:70px;border-top:1px solid var(--line);padding-top:30px;display:grid;grid-template-columns:minmax(0,1.3fr) repeat(3,minmax(0,1fr));gap:24px}
+.foot h3{font-size:14px;color:#fff}.foot a{display:block;color:var(--mut);text-decoration:none;font-size:13.5px;padding:3px 0}.foot a:hover{color:#fff}
+.copy{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:var(--mut);font-size:12.5px;border:1px solid var(--line);border-radius:14px;padding:12px 18px;margin-top:26px;background:rgba(255,255,255,.02)}
+/* forms */
+.f{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.f label{font-size:12.5px;font-weight:500;color:var(--mut);display:flex;align-items:center;gap:6px}
+input.i,select.i,textarea.i{width:100%;background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:12px;padding:10px 13px;font-size:16px;outline:0;color:var(--ink);transition:border-color .2s}
+select.i option{background:#141416}
+textarea.i{min-height:84px;resize:vertical;line-height:1.5}
+input.i:focus,select.i:focus,textarea.i:focus{border-color:rgba(255,255,255,.45)}
+.fg{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 16px}
+fieldset{border:1px solid var(--line);border-radius:var(--r);padding:18px 18px 4px;margin:0 0 16px;background:rgba(255,255,255,.015)}
+legend{font:500 14px "Inter Tight",Inter,sans-serif;padding:0 8px}
+.tabs{display:flex;gap:4px;background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:99px;padding:4px;width:max-content;max-width:100%;overflow-x:auto;margin-bottom:20px}
+.tabs button{border:0;background:none;padding:7px 15px;border-radius:99px;font-weight:500;font-size:13.5px;color:var(--mut);cursor:pointer;white-space:nowrap}
+.tabs button.on{background:#fff;color:#0a0a0a;font-weight:600}
+.ov{position:fixed;inset:0;z-index:50;background:rgba(4,4,5,.78);backdrop-filter:blur(8px);display:flex;align-items:flex-start;justify-content:center;padding:4vh 14px;overflow-y:auto;animation:fade .18s}
+.md{width:min(760px,100%);background:linear-gradient(180deg,#17171a,#101012);border:1px solid var(--line2);border-radius:24px;padding:24px;position:relative;animation:up .22s;box-shadow:0 40px 80px -30px #000,inset 0 1px 0 rgba(255,255,255,.07)}
+.md.w{width:min(980px,100%)}
+.md .cls{position:absolute;top:14px;right:14px}
+@keyframes fade{from{opacity:0}}@keyframes up{from{transform:translateY(12px);opacity:0}}
+#toast{position:fixed;bottom:84px;left:50%;transform:translateX(-50%);z-index:60;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
+#toast div{background:#fff;color:#0a0a0a;padding:10px 18px;border-radius:99px;font-weight:600;font-size:13.5px;box-shadow:0 10px 30px -10px rgba(255,255,255,.3);animation:up .2s}
+.empty{text-align:center;padding:54px 20px;border:1px dashed var(--line2);border-radius:var(--r);color:var(--mut);background:rgba(255,255,255,.015)}
+.empty h2{color:var(--ink);margin-bottom:8px}
+/* chat */
+.chat{display:grid;grid-template-columns:minmax(0,1fr) 330px;height:calc(100dvh - 68px);margin:-28px calc(-1*max(3vw,16px)) -48px}
+.cmain{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line)}
+.chead{display:flex;gap:12px;align-items:center;padding:12px 18px;border-bottom:1px solid var(--line);background:rgba(14,14,16,.7)}
+.chead b{display:block;line-height:1.2;font:500 15.5px "Inter Tight",Inter,sans-serif}.chead small{color:var(--mut);font-size:12.5px}
+.msgs{flex:1;overflow-y:auto;padding:24px 18px;display:flex;flex-direction:column;gap:20px}
+.m{display:flex;gap:12px;max-width:760px;width:100%;margin:0 auto}
+.m .bub{flex:1;min-width:0}
+.m .who{font-weight:600;font-size:14px;display:flex;gap:8px;align-items:center}
+.m .who small{font-weight:400;color:var(--mut)}
+.m .tx{margin-top:4px;line-height:1.7;overflow-wrap:anywhere;color:#e4e4e7}
+.m .tx em{color:#9d9da6}
+.m.u .tx{background:rgba(255,255,255,.05);border:1px solid var(--line2);padding:10px 15px;border-radius:4px 16px 16px 16px;display:inline-block}
+.m .acts{display:flex;gap:2px;margin-top:6px;opacity:.5}
+.m:hover .acts,.m:focus-within .acts{opacity:1}
+.typing::after{content:"▍";animation:blink 1s infinite;color:#fff}@keyframes blink{50%{opacity:0}}
+.comp{padding:12px 18px 16px;border-top:1px solid var(--line);background:rgba(14,14,16,.7)}
+.comp .box{max-width:760px;margin:0 auto;display:flex;gap:10px;align-items:flex-end;background:rgba(255,255,255,.04);border:1px solid var(--line2);border-radius:22px;padding:7px 7px 7px 16px}
+.comp textarea{flex:1;background:none;border:0;outline:0;resize:none;max-height:180px;min-height:28px;font-size:16px;padding:6px 0}
+.comp .hint{max-width:760px;margin:6px auto 0;color:var(--mut);font-size:12px;display:flex;gap:12px;flex-wrap:wrap}
+.cside{overflow-y:auto;padding:18px;background:rgba(14,14,16,.7);display:flex;flex-direction:column;gap:18px}
+.meter{display:grid;grid-template-columns:minmax(0,1fr) 38px;gap:4px 10px;align-items:center;font-size:13px;margin-bottom:9px;color:#d4d4d8}
+.meter .bar{grid-column:1/-1;height:4px;border-radius:9px;background:rgba(255,255,255,.08);overflow:hidden}
+.meter .bar i{display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,#3f3f46,#fff);box-shadow:0 0 10px rgba(255,255,255,.4);transition:width .6s}
+.meter .bar.pk i{background:linear-gradient(90deg,#52525b,#f4f4f5)}
+.meter span:last-of-type{text-align:right;color:var(--mut);font-variant-numeric:tabular-nums}
+.stage{display:inline-flex;gap:6px;align-items:center;font-weight:600;font-size:12.5px;padding:4px 12px;border-radius:99px;background:#fff;color:#0a0a0a;margin-bottom:12px}
+.mem{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line);font-size:13.5px}
+.mem .k{font-size:11px;font-weight:600;color:var(--mut);border:1px solid var(--line);border-radius:99px;padding:0 7px;white-space:nowrap;margin-top:2px}
+.mem p{margin:0;flex:1}
+.mem button{opacity:.5}.mem:hover button{opacity:1}
+.list{display:flex;flex-direction:column;gap:10px}
+.li{display:flex;gap:14px;align-items:center;background:var(--glass),var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px}
+.li .t{flex:1;min-width:0}
+.li .t b{display:block;font-weight:500}.li .t small{color:var(--mut);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.steps{display:flex;gap:8px;margin:0 0 24px;flex-wrap:wrap}
+.steps div{flex:1;min-width:120px;padding:10px 14px;border-radius:14px;background:rgba(255,255,255,.02);border:1px solid var(--line);font-size:13px;color:var(--mut)}
+.steps div.on{border-color:#fff;color:var(--ink);background:rgba(255,255,255,.06);box-shadow:0 0 30px -12px rgba(255,255,255,.4)}
+.steps div.dn{color:var(--ink)}
+.steps div b{display:block;font-size:11px;font-weight:500;color:var(--mut)}
+.pick{outline:2px solid transparent}.pick.on{outline-color:#fff;border-color:#fff}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:18px}
+.kpi{background:var(--glass),var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+.kpi small{color:var(--mut);font-size:12.5px}.kpi b{display:block;font:300 30px/1.2 "Inter Tight",Inter,sans-serif;margin-top:4px;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;color:var(--mut);font-weight:500;font-size:12.5px;padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:11px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.plan{background:var(--glass),var(--card);border:1px solid var(--line);border-radius:22px;padding:24px;display:flex;flex-direction:column;gap:14px}
+.plan.hl{border-color:rgba(255,255,255,.4);background:radial-gradient(90% 60% at 50% 0,rgba(255,255,255,.12),transparent 70%),var(--card);box-shadow:0 0 50px -20px rgba(255,255,255,.35)}
+.plan .pr{font:300 38px "Inter Tight",Inter,sans-serif;letter-spacing:-.03em}.plan .pr small{font:400 14px Inter;color:var(--mut)}
+.plan ul{margin:0;padding-left:18px;color:#d4d4d8;font-size:14px;display:flex;flex-direction:column;gap:7px;flex:1}
+.cprof{display:grid;grid-template-columns:200px minmax(0,1fr);gap:24px}
+.cprof .big{width:100%;aspect-ratio:3/4;border-radius:18px;border:1px solid var(--line2)}
+.kv{margin:0 0 14px}.kv h3{color:var(--mut);font-size:12.5px;font-weight:500;margin-bottom:3px}.kv p{margin:0;white-space:pre-wrap;color:#e4e4e7}
+.gal{display:flex;gap:8px;flex-wrap:wrap}.gal img{width:64px;height:64px;border-radius:10px;object-fit:cover}
+.note{font-size:12.5px;color:var(--mut)}
+.sw{position:relative;display:inline-flex;align-items:center;gap:10px;cursor:pointer;font-size:14px;min-height:36px}
+.sw input{appearance:none;width:42px;height:24px;border-radius:99px;background:rgba(255,255,255,.12);position:relative;cursor:pointer;margin:0;transition:.2s}
+.sw input::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#a1a1aa;transition:.2s}
+.sw input:checked{background:#fff}.sw input:checked::after{left:21px;background:#0a0a0a}
+details.panel summary{list-style:none}details.panel summary::-webkit-details-marker{display:none}
+details.panel summary::after{content:"+";float:right;color:var(--mut);font-size:18px;line-height:1}details[open].panel summary::after{content:"–"}
+.bnav{display:none}
+.mobonly{display:none}
+@media(max-width:1440px){.aist span{display:none}}@media(max-width:1180px){.srch{width:150px}}
+@media(max-width:1100px){.chat{grid-template-columns:minmax(0,1fr)}.cside{display:none}.chat .mobonly{display:inline-flex}.strip{grid-template-columns:repeat(3,minmax(0,1fr))}.bx,.bx:nth-child(2),.bx:nth-child(3){grid-column:span 12}}
+@media(max-width:980px){.tnav{display:none}.top .sp0{flex:1}}
+@media(max-width:860px){
+ .bnav{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;bottom:0;left:0;right:0;z-index:30;background:rgba(14,14,16,.95);backdrop-filter:blur(14px);border-top:1px solid var(--line);height:64px;padding-bottom:env(safe-area-inset-bottom)}
+ .bnav a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;color:var(--mut);text-decoration:none}
+ .bnav a.on{color:var(--ink)}
+ .bnav a.mid .ic{background:#fff;color:#0a0a0a;border-radius:99px;padding:6px;width:40px;height:32px;box-shadow:0 0 20px -4px rgba(255,255,255,.5)}
+ #view{padding-bottom:90px}
+ .chat{height:calc(100dvh - 132px);margin-bottom:-90px}
+ .mobonly{display:inline-flex}
+ .cprof{grid-template-columns:minmax(0,1fr)}.cprof .big{max-width:220px}
+ .top .startb{display:none}.top .sp0{display:none}
+ .srch{flex:1;width:auto}
+ .foot{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ #acc{top:74px}
+}
+@media(max-width:600px){.fchips{flex:1 1 100%!important;flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.fchips .chip{flex:none}#stSel{display:none}.comp .hint span:nth-child(3){display:none}.chead{padding:10px 12px;gap:8px}.chead small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.logo span{display:none}.strip{grid-template-columns:repeat(2,minmax(0,1fr))}.sc.hl{transform:none}
+ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mut)}.stack td:empty{display:none}.md{padding:20px 14px}}
+/* header: grid, no overlap */
+.top{display:grid!important;grid-template-columns:auto minmax(0,1fr) auto;gap:16px}
+.tnav{justify-content:center;margin:0;min-width:0;overflow:hidden}
+.top .sp0{display:none}
+.top>.aist{display:none}
+#tright{justify-self:end}
+.dsrch{width:260px;flex:none;height:38px}
+@media(max-width:1100px){.tnav{display:none}.top{grid-template-columns:auto 1fr auto}}
+@media(max-width:700px){.dsrch{width:100%}.frow{gap:8px}}
+/* reveal */
+.rv{opacity:0;transform:translateY(34px) scale(.985);filter:blur(7px);transition:opacity .85s cubic-bezier(.22,.7,.2,1),transform 1.05s cubic-bezier(.22,.7,.2,1),filter .85s;transition-delay:var(--d,0s)}
+.rv.rv-l{transform:translateX(-28px)}
+.rv.rv-s{transform:translateY(42px) scale(.95)}
+.rv.rv-c{transform:perspective(900px) translateY(54px) rotateX(16deg) scale(.95);transform-origin:50% 100%}
+.rv.rv-p{transform:translateY(14px) scale(.85);filter:blur(3px)}
+.sec{position:relative}.sec::after{content:"";position:absolute;left:0;right:0;bottom:-8px;height:1px;background:linear-gradient(90deg,rgba(255,255,255,.28),transparent 55%);transform-origin:left;transition:transform 1.3s cubic-bezier(.2,.7,.2,1) calc(var(--d,0s) + .25s)}
+.sec.rv:not(.in)::after{transform:scaleX(0)}
+.rv.in{opacity:1;transform:none;filter:none}
+.norv .rv{opacity:1;transform:none;filter:none;transition:none}
+.horizon.rv{transform:translateY(90px) scale(.96);transition-duration:1.6s}
+.horizon.rv.in{transform:none}
+.sc.hl.rv.in{transform:scale(1.05)}
+.cc.rv.in:hover{transform:translateY(-3px)}
+/* memory: engraved lines */
+.memv{padding:14px;display:flex;flex-direction:column;gap:8px}
+.memi{display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:9px 12px;background:rgba(255,255,255,.035);font-size:13.5px;opacity:0;transform:translateX(-14px)}
+.memi p{margin:0}
+.memi .k{font-size:11px;color:var(--mut);border:1px solid var(--line);border-radius:99px;padding:0 7px;white-space:nowrap}
+.engr{display:inline-block;clip-path:inset(0 100% 0 0);background:linear-gradient(90deg,#fff,#a1a1aa);-webkit-background-clip:text;background-clip:text;color:transparent}
+.memv.in .memi{animation:memIn .6s cubic-bezier(.2,.7,.2,1) forwards;animation-delay:calc(var(--i)*.45s + .2s)}
+.memv.in .engr{animation:engr 1.1s steps(28) forwards;animation-delay:calc(var(--i)*.45s + .45s)}
+.memv .memi:nth-child(n+4){filter:opacity(.75)}
+@keyframes memIn{to{opacity:1;transform:none}}
+@keyframes engr{to{clip-path:inset(0 0 0 0)}}
+.scan{position:absolute;left:0;right:0;height:40px;top:-40px;background:linear-gradient(transparent,rgba(255,255,255,.08),transparent);pointer-events:none}
+.memv.in .scan{animation:scan 3.2s ease-in-out .3s 2}
+@keyframes scan{to{top:100%}}
+/* relationships */
+.relv .meter{opacity:0;transform:translateY(8px)}
+.relv.in .meter{animation:memIn .6s forwards;animation-delay:calc(var(--i)*.18s + .2s)}
+.relv .bar i{width:0!important;transition:width 1.4s cubic-bezier(.2,.8,.2,1);transition-delay:calc(var(--i)*.18s + .45s)}
+.relv.in .bar i{width:var(--w)!important}
+.relv .stage{opacity:0;transform:scale(.6)}
+.relv.in .stage{animation:pop .6s cubic-bezier(.3,1.6,.5,1) 1.6s forwards}
+@keyframes pop{to{opacity:1;transform:none}}
+/* orbit */
+.orbv{min-height:240px}
+.orbv .orb,.orbv .spin,.orbv .core{top:88%}
+.orb{transition:opacity 1s,transform 1.2s cubic-bezier(.2,.8,.2,1)}
+.orbv:not(.in) .orb{opacity:0;transform:translate(-50%,-50%) scale(.4)}
+.orb.o1{width:300px;height:300px}.orb.o2{width:200px;height:200px}
+.spin{position:absolute;left:50%;width:0;height:0;animation:spin 38s linear infinite}
+.spin.s2{animation-duration:26s;animation-direction:reverse}
+@keyframes spin{to{transform:rotate(360deg)}}
+.pt{position:absolute;left:0;top:0;transform:rotate(var(--a)) translateX(var(--r))}
+.pin{position:absolute;transform:translate(-50%,-50%) rotate(calc(-1*var(--a)))}
+.pin2{display:block;animation:spin 38s linear infinite reverse}
+.s2 .pin2{animation-duration:26s;animation-direction:normal}
+.pin2>span{display:grid;place-items:center;border:1px solid var(--line2);border-radius:50%;padding:2px;background:#0e0e10;transform:scale(0);transition:transform .6s cubic-bezier(.3,1.6,.5,1);transition-delay:calc(var(--i)*.15s + .5s);box-shadow:0 0 18px -4px rgba(255,255,255,.35)}
+.orbv.in .pin2>span{transform:scale(1)}
+.gl{width:28px;height:28px;display:grid;place-items:center;border-radius:50%;font:500 13px "Inter Tight",Inter,sans-serif;background:linear-gradient(160deg,#3f3f46,#111)}
+.core{position:absolute;left:50%;transform:translate(-50%,-50%);width:52px;height:52px;border-radius:16px;display:grid;place-items:center;background:#fff;color:#0a0a0a;box-shadow:0 0 0 8px rgba(255,255,255,.06),0 0 40px rgba(255,255,255,.35);animation:pulse 3s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 14px rgba(255,255,255,.03),0 0 60px rgba(255,255,255,.5)}}
+/* persona deck */
+.deckv{min-height:240px}
+.deckv .stk{opacity:0;transform:translateY(-180%) rotate(0deg)}
+.deckv.in .stk{animation:deal .95s cubic-bezier(.2,.85,.25,1.15) forwards;animation-delay:calc(var(--i)*.24s + .15s)}
+@keyframes deal{0%{opacity:0;transform:translateY(-180%) rotate(0deg)}55%{opacity:1}100%{opacity:1;transform:translateY(0) rotate(var(--r))}}
+.stk{width:23%!important;max-width:200px;aspect-ratio:4/5!important}.deckv .stk:nth-child(1){left:calc(50% - 330px)!important}.deckv .stk:nth-child(2){left:calc(50% - 170px)!important}.deckv .stk:nth-child(3){left:calc(50% - 10px)!important}.deckv .stk:nth-child(4){left:calc(50% + 140px)!important}@media(max-width:1100px){.deckv .stk:nth-child(1){left:6%!important}.deckv .stk:nth-child(2){left:25%!important}.deckv .stk:nth-child(3){left:45%!important}.deckv .stk:nth-child(4){left:64%!important}}
+/* misc motion */
+.pill .ic{animation:spin 8s linear infinite}
+.hero .big{background:linear-gradient(180deg,#fff 30%,#9a9aa3);-webkit-background-clip:text;background-clip:text}
+.sc{transition:transform .3s,box-shadow .3s,background .3s,border-color .3s}
+.sc:not(.hl):hover{transform:translateY(-2px)}
+.btn.p{position:relative;overflow:hidden}
+.btn.p::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 35%,rgba(255,255,255,.7) 50%,transparent 65%);transform:translateX(-120%);animation:shine 5s ease-in-out 2s infinite}
+@keyframes shine{18%,100%{transform:translateX(120%)}}
+.ov .md{animation:mdIn .35s cubic-bezier(.2,.8,.2,1)}
+@keyframes mdIn{from{opacity:0;transform:translateY(18px) scale(.98)}}
+@media(prefers-reduced-motion:reduce){.rv{opacity:1!important;transform:none!important;filter:none!important}.memi{opacity:1!important;transform:none!important}.engr{clip-path:none!important}.relv .meter,.relv .stage{opacity:1!important;transform:none!important}.relv .bar i{width:var(--w)!important}.pin2>span{transform:none!important}.orbv .orb{opacity:1!important}.deckv .stk{opacity:1!important;transform:rotate(var(--r))!important}}
+
+#pv{position:fixed;z-index:45;display:none;transform-origin:0 0;transition:transform .42s cubic-bezier(.2,.85,.25,1.05);perspective:900px;--rx:0deg;--ry:0deg;--gx:50%;--gy:30%}
+#pv.on{display:block}#pv.measure{visibility:hidden;transition:none}#pv.measure *{transition:none!important}#pv.measure .pvx{max-height:none!important}
+#pv .pvin{border-radius:22px;overflow:hidden;background:linear-gradient(180deg,#1b1b1f,#111113);border:1px solid rgba(255,255,255,.22);box-shadow:0 10px 30px -12px #000;transform:rotateX(var(--rx)) rotateY(var(--ry));transition:transform .25s ease-out,box-shadow .45s;will-change:transform}
+#pv.open .pvin{box-shadow:0 50px 90px -30px #000,0 0 0 1px rgba(255,255,255,.05),0 0 70px -20px rgba(255,255,255,.35)}
+#pv .pvh{position:relative;aspect-ratio:4/3.6;overflow:hidden}
+#pv .pvh .av{width:100%;height:100%;border-radius:0;transition:transform 5s ease-out}
+#pv.open .pvh .av{transform:scale(1.06)}
+#pv .pvh::after{content:"";position:absolute;inset:40% 0 0;background:linear-gradient(transparent,#1b1b1f)}
+#pv .glare{position:absolute;inset:0;z-index:1;background:radial-gradient(circle at var(--gx) var(--gy),rgba(255,255,255,.18),transparent 55%);opacity:0;transition:opacity .3s}
+#pv.open .glare{opacity:1}
+#pv .rt{position:absolute;top:10px;left:10px;z-index:2;font-size:11px;font-weight:600;background:rgba(9,9,10,.65);border:1px solid var(--line2);padding:1px 8px;border-radius:99px}
+#pv .pvb{padding:0 16px 16px;margin-top:-34px;position:relative;z-index:2}
+#pv .pvname{display:block;font:500 22px/1.1 "Inter Tight",Inter,sans-serif;letter-spacing:-.02em}
+#pv .pvmeta{font-size:12.5px;color:#b4b4bc;margin-top:3px}
+#pv .pvt{margin:8px 0 0;color:#e4e4e7;font-size:13.5px;line-height:1.45}
+#pv .pvx{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .45s cubic-bezier(.2,.8,.2,1) .08s,opacity .35s .12s}
+#pv .pvx>*{min-height:0}
+#pv .pvx{overflow:hidden}
+#pv.open .pvx{grid-template-rows:1fr;opacity:1}
+#pv .pvx{display:block;max-height:0;transition:max-height .5s cubic-bezier(.2,.8,.2,1) .06s,opacity .35s .12s}
+#pv.open .pvx{max-height:520px}
+#pv .pvs{margin-top:11px;opacity:0;transform:translateY(8px);transition:opacity .4s,transform .4s}
+#pv.open .pvs{opacity:1;transform:none}
+#pv.open .pvs:nth-child(1){transition-delay:.15s}#pv.open .pvs:nth-child(2){transition-delay:.24s}#pv.open .pvs:nth-child(3){transition-delay:.33s}
+#pv h4{margin:0 0 2px;font-size:11.5px;font-weight:500;color:var(--mut)}
+#pv .pvs p{margin:0;font-size:13px;line-height:1.5;color:#d4d4d8}
+#pv .row{margin-top:14px;flex-wrap:nowrap}#pv .row .btn{flex:1;padding:0 10px;font-size:12.5px}#pv .row .btn.p{flex:1.4}
+.cc.lifted{opacity:0;transition:opacity .15s}
+.cc[data-act=openChar]{cursor:pointer}
+/* hero fx */
+.hero::before{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;background:radial-gradient(460px circle at var(--mx,50%) var(--my,35%),rgba(255,255,255,.075),transparent 62%);transition:background .2s}
+#stars{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;opacity:0;animation:fadeIn 2s .2s forwards}
+@keyframes fadeIn{to{opacity:1}}
+.hero .hc{position:relative;z-index:2;will-change:transform,opacity}
+.hero .horizon,.hero .cen{z-index:2}
+.hero .big{background:none!important;color:#fff;perspective:700px}
+.hero .big .w{display:inline-block;background-image:linear-gradient(110deg,transparent 38%,rgba(255,255,255,.95) 50%,transparent 62%),linear-gradient(180deg,#fff 35%,#8c8c95);background-size:300% 100%,100% 100%;background-position:160% 0,0 0;background-repeat:no-repeat;-webkit-background-clip:text;background-clip:text;color:transparent;opacity:0;filter:blur(14px);transform:translateY(50%) rotateX(-75deg);transform-origin:50% 100%;animation:wIn 1.1s cubic-bezier(.2,.8,.2,1) forwards,wShine 7s ease-in-out infinite;animation-delay:calc(var(--i)*.09s + .15s),calc(var(--i)*.1s + 2.4s)}
+@keyframes wIn{to{opacity:1;filter:none;transform:none}}
+@keyframes wShine{0%{background-position:160% 0,0 0}30%,100%{background-position:-160% 0,0 0}}
+.typer{display:inline-flex;align-items:center;gap:9px;margin:0 auto 18px;font-size:14.5px;color:#e4e4e7;border:1px solid var(--line);border-radius:99px;padding:7px 16px;background:rgba(255,255,255,.035);min-height:36px;max-width:100%;backdrop-filter:blur(6px)}
+.typer .ic{color:var(--mut)}#typ{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.caret{width:2px;height:16px;background:#fff;box-shadow:0 0 8px #fff;animation:blink 1s steps(1) infinite;flex:none}
+.hstats{display:flex;justify-content:center;align-items:center;gap:18px;margin-top:30px;color:var(--mut);font-size:13px}
+.hstats span{display:flex;align-items:baseline;gap:7px}.hstats b{font:300 26px "Inter Tight",Inter,sans-serif;color:#fff;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.hstats i{width:1px;height:22px;background:var(--line2)}
+.mag{transition:transform .25s cubic-bezier(.2,.8,.2,1),background .2s}
+.floaters{position:absolute;inset:0;z-index:1;pointer-events:none;will-change:transform}
+.fl{position:absolute;transform:translate(calc(var(--px,0)*var(--z)*-90px),calc(var(--py,0)*var(--z)*-60px));transition:transform .9s cubic-bezier(.2,.8,.2,1)}
+.fb{display:block;animation:bob calc(5s + var(--k)*.7s) ease-in-out infinite;animation-delay:calc(var(--k)*-.8s)}
+.fi{display:block;padding:3px;border-radius:50%;border:1px solid var(--line2);background:#0e0e10;box-shadow:0 0 34px -6px rgba(255,255,255,.4);opacity:0;transform:scale(.3);animation:flIn 1s cubic-bezier(.3,1.5,.5,1) forwards;animation-delay:calc(var(--k)*.15s + 1.1s)}
+.fi .av,.fi .gl{width:calc(26px + var(--z)*30px);height:calc(26px + var(--z)*30px);font-size:calc(11px + var(--z)*8px)}
+.fl:nth-child(even) .fi{filter:blur(calc((1 - var(--z))*2px))}
+@keyframes bob{50%{transform:translateY(-16px)}}
+@keyframes flIn{to{opacity:1;transform:none}}
+.glint{position:absolute;left:50%;top:0;width:170%;aspect-ratio:1;border-radius:50%;transform:translateX(-50%) rotate(-22deg);background:conic-gradient(from -12deg,transparent 0deg,rgba(255,255,255,1) 12deg,transparent 24deg,transparent 360deg);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 1.5px));mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 1.5px));filter:drop-shadow(0 0 6px #fff) drop-shadow(0 0 18px rgba(255,255,255,.6));animation:glint 8s ease-in-out infinite alternate;z-index:1}
+@keyframes glint{to{transform:translateX(-50%) rotate(22deg)}}
+.horizon::after{animation:breathe 5s ease-in-out infinite}
+@keyframes breathe{50%{opacity:.55}}
+@media(max-width:900px){.floaters{display:none}}
+@media(max-width:600px){.hstats{gap:12px}.hstats b{font-size:21px}.typer{font-size:13px}}
+@media(prefers-reduced-motion:reduce){.hero .big .w{opacity:1!important;filter:none!important;transform:none!important}.fi{opacity:1!important;transform:none!important}#stars{display:none}}
+/* full width */
+#view{max-width:none!important;padding-left:max(3vw,20px);padding-right:max(3vw,20px)}
+.cen{max-width:none!important}
+.hero .big{font-size:clamp(34px,5vw,92px)!important;max-width:16ch}
+.hero .lead{font-size:clamp(15px,1vw,19px);max-width:62ch}
+.secc h2{font-size:clamp(28px,3.4vw,64px)!important}
+.secc p{font-size:clamp(14.5px,.95vw,18px)}
+@media(min-width:1600px){
+ .grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+ .rail{grid-auto-columns:minmax(220px,250px)}
+ .sec h2{font-size:28px}
+ .bx{min-height:380px}.vis{min-height:240px}
+ .orb.o1{width:400px;height:400px}.orb.o2{width:270px;height:270px}.orb.o3{width:150px;height:150px}
+ .strip .sc{height:76px;font-size:16px}
+ .hstats b{font-size:32px}
+}
+@media(min-width:2200px){body{font-size:16px}.grid{grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}.rail{grid-auto-columns:minmax(250px,280px)}}
+/* waiting reply (free plan) */
+.dots{display:inline-flex;gap:5px;align-items:center;height:18px;margin-right:8px;vertical-align:middle}.dots i{width:6px;height:6px;border-radius:50%;background:#fff;opacity:.3;animation:dotb 1.2s ease-in-out infinite}.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+@keyframes dotb{40%{opacity:1;transform:translateY(-4px)}}
+.waitbox{display:flex;flex-wrap:wrap;align-items:center;gap:4px 0;padding:12px 14px;border:1px dashed var(--line2);border-radius:14px;background:rgba(255,255,255,.025);max-width:460px;color:#d4d4d8}
+.waitbox b{font-weight:500;color:#fff;font-variant-numeric:tabular-nums;margin-left:4px}
+.waitbox .wbar{flex:1 1 100%;height:3px;border-radius:9px;background:rgba(255,255,255,.08);overflow:hidden;margin:10px 0 8px}
+.waitbox .wbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#52525b,#fff);box-shadow:0 0 10px #fff;animation:wfill linear forwards}
+@keyframes wfill{to{width:100%}}
+.waitbox small{flex:1 1 100%;color:var(--mut);font-size:12px}
+/* custom cursor */
+#cur,#curDot{position:fixed;left:0;top:0;z-index:9999;pointer-events:none;opacity:0;transition:opacity .3s}
+body.curon #cur,body.curon #curDot{opacity:1}
+#curDot{width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#fff;box-shadow:0 0 10px rgba(255,255,255,.9)}
+#cur{width:38px;height:38px;margin:-19px 0 0 -19px;border-radius:50%;border:1px solid rgba(255,255,255,.55);mix-blend-mode:difference;display:grid;place-items:center;transition:width .35s cubic-bezier(.2,.8,.2,1),height .35s cubic-bezier(.2,.8,.2,1),margin .35s cubic-bezier(.2,.8,.2,1),background .3s,border-color .3s,border-radius .35s,opacity .3s}
+#cur span{font:600 11px Inter,sans-serif;color:#000;letter-spacing:.02em;opacity:0;transform:scale(.6);transition:.25s;white-space:nowrap}
+#cur.hov{width:58px;height:58px;margin:-29px 0 0 -29px;background:rgba(255,255,255,.12);border-color:#fff}
+#cur.card{width:84px;height:84px;margin:-42px 0 0 -42px;background:#fff;border-color:#fff}
+#cur.card span{opacity:1;transform:none}
+#cur.text{width:3px;height:30px;margin:-15px 0 0 -1.5px;border-radius:2px;background:#fff;border-color:transparent}
+#cur.down{width:28px;height:28px;margin:-14px 0 0 -14px}
+#cur.card.down{width:72px;height:72px;margin:-36px 0 0 -36px}
+.cring{position:fixed;z-index:9998;pointer-events:none;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;border:1px solid #fff;animation:cring .6s cubic-bezier(.2,.8,.2,1) forwards}
+@keyframes cring{to{transform:scale(7);opacity:0}}
+.ctrail{position:fixed;z-index:9997;pointer-events:none;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:#fff;animation:ctrail .7s ease-out forwards}
+@keyframes ctrail{to{transform:scale(.2) translateY(8px);opacity:0}}
+@media (hover:hover) and (pointer:fine){body.curon,body.curon *{cursor:none!important}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<div class="app">
+ <header class="top">
+  <a class="logo" href="#discover"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M2 2h9v5H7v4H2zM13 6h9v5h-5v4h-4zM2 13h5v9H2zM9 17h5v5H9z"/></svg><span>AI Roleplay</span></a>
+  <nav class="tnav" id="tnav"></nav>
+  <div class="sp0"></div>
+
+  <div class="aist" id="aist"><i class="dot"></i><span>Подключение ИИ…</span></div>
+  <div id="tright" class="row" style="flex-wrap:nowrap;gap:8px"></div>
+ </header>
+ <div class="main"><main id="view"></main></div>
+</div>
+<div id="acc" hidden></div>
+<nav class="bnav" id="bnav"></nav>
+<div id="toast"></div>
+<div id="modal"></div>
+<script>
+{
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,10);
+const now=()=>Date.now();
+const today=()=>new Date().toISOString().slice(0,10);
+const ago=t=>{const m=Math.round((now()-t)/6e4);if(m<1)return'только что';if(m<60)return m+' мин назад';const h=Math.round(m/60);if(h<24)return h+' ч назад';return Math.round(h/24)+' дн назад'};
+const fmt=s=>esc(s).replace(/\*([^*\n]+)\*/g,'<em>$1</em>').replace(/\n/g,'<br>');
+const num=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?(n/1e3).toFixed(1)+'K':String(n);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const IC={search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',home:'<path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z"/>',book:'<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/>',plus:'<path d="M12 5v14M5 12h14"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/>',mask:'<path d="M4 6c3-1 5-1 8 1 3-2 5-2 8-1 0 7-3 12-8 12S4 13 4 6z"/><path d="M8 10h2M14 10h2"/>',globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>',bell:'<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>',crown:'<path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',shield:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',help:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17h.01"/>',heart:'<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',chat:'<path d="M4 5h16v11H8l-4 4z"/>',bookmark:'<path d="M6 3h12v18l-6-4-6 4z"/>',spark:'<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>',send:'<path d="M4 12l16-8-6 16-2-7z"/>',redo:'<path d="M20 5v5h-5"/><path d="M20 10a8 8 0 1 0-2 7"/>',edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/>',trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',cont:'<path d="M5 12h14"/><path d="M13 6l6 6-6 6"/>',brain:'<path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 3 3V4zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-3 3V4z"/>',flag:'<path d="M5 21V4h11l-2 4 2 4H5"/>',share:'<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/>',x:'<path d="M6 6l12 12M18 6 6 18"/>',stop:'<rect x="7" y="7" width="10" height="10" rx="2"/>',chart:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/>',back:'<path d="M15 6l-6 6 6 6"/>',list:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'};
+const ic=(n,s=18)=>`<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${IC[n]||''}</svg>`;
+const av=(o,cls='a36')=>{if(o&&o.img)return`<img class="av ${cls}" src="${esc(o.img)}" alt="">`;const h=Math.round(o?.hue??262),n=esc(((o?.name||'?').trim()[0]||'?').toUpperCase());return`<svg class="av ${cls}" viewBox="0 0 100 110" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><radialGradient id="g${h}" cx="${20+h%60}%" cy="12%" r="100%"><stop offset="0" stop-color="hsl(${h} 6% ${62+h%22}%)"/><stop offset=".5" stop-color="hsl(${h} 4% ${22+h%12}%)"/><stop offset="1" stop-color="#0b0b0c"/></radialGradient></defs><rect width="100" height="110" fill="url(#g${h})"/><circle cx="50" cy="44" r="18" fill="rgba(6,6,7,.55)"/><path d="M14 110c2-22 17-36 36-36s34 14 36 36z" fill="rgba(6,6,7,.55)"/><text x="50" y="51" text-anchor="middle" font-family="Inter Tight,sans-serif" font-weight="300" font-size="19" fill="rgba(255,255,255,.92)">${n}</text></svg>`};
+
+/* ---------- справочники ---------- */
+const DEF_GENRES=[{id:'Romance',name:'Романтика',rom:true},{id:'Fantasy',name:'Фэнтези'},{id:'Mystery',name:'Мистика'},{id:'Detective',name:'Детектив'}];
+let CFG={genres:DEF_GENRES,allowSubs:false,blocked:'',autoMod:true},GEN={},ROM=new Set();
+const setGen=()=>{GEN=Object.fromEntries(CFG.genres.map(g=>[g.id,g.name]));ROM=new Set(CFG.genres.filter(g=>g.rom).map(g=>g.id))};setGen();
+const genOk=g=>!(ROM.has(g)&&teen());
+const RATINGS=['Все возрасты','13+','16+'];
+const TEMPLATES=[
+ {id:'first',name:'First Meeting',ru:'Первая встреча',g:['Romance'],rom:1,sc:'{{char}} и {{user}} впервые сталкиваются в неожиданных обстоятельствах. Между ними сразу возникает искра любопытства.',place:'Шумное городское кафе в дождливый вечер',mood:'Тёплая, немного неловкая'},
+ {id:'f2l',name:'Friends to Lovers',ru:'От дружбы к любви',g:['Romance'],rom:1,sc:'{{char}} и {{user}} дружат много лет. Один вечер заставляет обоих задуматься, не стало ли это чем-то большим.',place:'Крыша дома, где они всегда встречались',mood:'Нежная, ностальгическая'},
+ {id:'e2a',name:'Enemies to Allies',ru:'Из врагов в союзники',g:['Fantasy'],sc:'Давние соперники {{char}} и {{user}} вынуждены объединиться против общей угрозы.',place:'Разрушенная крепость на границе',mood:'Напряжённая, колкая'},
+ {id:'det',name:'Detective Investigation',ru:'Расследование',g:['Detective','Mystery'],sc:'В городе произошло загадочное преступление. {{char}} и {{user}} берутся за дело.',place:'Ночной мегаполис, офис детектива',mood:'Нуарная, дождливая'},
+ {id:'fj',name:'Fantasy Journey',ru:'Фэнтези-путешествие',g:['Fantasy'],sc:'{{char}} и {{user}} отправляются в путь, чтобы найти древний артефакт.',place:'Тракт через Туманный лес',mood:'Эпическая, полная чудес'},
+ {id:'mh',name:'Mystery House',ru:'Дом с тайной',g:['Mystery'],sc:'{{user}} получает в наследство старый особняк. {{char}} знает о нём больше, чем говорит.',place:'Викторианский особняк на холме',mood:'Тревожная, атмосферная'},
+ {id:'vamp',name:'Vampire Story',ru:'Вампирская история',g:['Mystery','Romance'],rom:1,sc:'{{user}} случайно узнаёт тайну {{char}} — и теперь не может просто уйти.',place:'Старинный город, ночной бал',mood:'Готическая, притягательная'}];
+const MEMT={event:'Событие',person:'Персонаж',place:'Место',agreement:'Договорённость',fact:'Факт',relation:'Отношения',situation:'Ситуация',plot:'Сюжет'};
+const REL=[['fr','Дружба'],['sym','Симпатия'],['tr','Доверие'],['love','Влюблённость',1],['rom','Романтические отношения',1],['cl','Эмоциональная близость']];
+const CREATORS=[{id:'official',nick:'airoleplay',name:'AI Roleplay',hue:0,bio:'Официальные персонажи платформы.',followers:0}];
+
+/* ---------- данные: сервер /api ---------- */
+const KEY='airp-site-v1';
+function seed(){return{v:2,user:{name:'Гость',nick:'guest',bio:'',hue:262,img:'',joined:now(),age:null,plan:'free'},chars:[],universes:[],personas:[],stories:[],cur:null,favs:{chars:[],universes:[],creators:[],stories:[]},liked:[],notifs:[{id:uid(),type:'system',text:'Добро пожаловать в AI Roleplay! Выберите персонажа и нажмите «Начать историю».',t:now(),read:false}],gen:{len:'medium'},reports:[]}}
+let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){S=null}
+if(!S||S.v!==2)S=seed();
+S.chars=[];S.universes=[];S.personas=[];S.stories=[];S.gen=S.gen||{len:'medium'};
+let saveT;const save=()=>{clearTimeout(saveT);saveT=setTimeout(()=>{try{const {chars,universes,personas,stories,...rest}=S;localStorage.setItem(KEY,JSON.stringify(rest))}catch(e){}},250)};
+const byId=(arr,id)=>arr.find(x=>x.id===id);
+const ch=id=>byId(S.chars,id),per=id=>byId(S.personas,id),uni=id=>byId(S.universes,id),sto=id=>byId(S.stories,id);
+const creator=()=>CREATORS[0];
+let ADMIN=false,LOADING=true,ME={usage:{used:0,limit:null,mem:20},ai:{configured:false,model:''},adminSetup:true,db:true},REPS=[],STATS=null,ANIM=true,lastDrawn='',AI=null;
+const DB=null,ME_ID=null,MYSUBS=[],ALLSUBS=[],REVS=[];
+const likes=c=>(c.likes||0)+(S.liked.includes(c.id)?1:0),chats=c=>(c.chats||0);
+const teen=()=>S.user.age==='teen';
+const romanceChar=c=>(c.genres||[]).some(g=>ROM.has(g))||c.rating==='16+';
+const visible=c=>(c.status!=='hidden'&&c.public&&!c.draft||ADMIN)&&!(teen()&&romanceChar(c));
+const lim=()=>({msgs:ME.usage.limit,mem:ME.usage.mem||20});
+async function api(path,{method='GET',body,signal,raw}={}){
+ const r=await fetch('/api/'+path,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,credentials:'same-origin',signal});
+ if(raw)return r;let j={};try{j=await r.json()}catch(e){}
+ if(!r.ok)throw new Error(j.error||('Ошибка сервера '+r.status));return j}
+const apiErr=e=>{if(e&&e.name==='AbortError')return;toast(e&&e.message||'Ошибка')},aiErr=apiErr;
+const setAi=(st,t)=>{const a=$('#aist');if(a)a.innerHTML=`<i class="dot ${st==='ok'?'ok':st==='off'?'bad':''}"></i><span>${esc(t)}</span>`};
+const normStory=s=>({...s,msgs:s.msgs||(s.last?[s.last]:[]),mem:s.mem||[],full:!!s.msgs});
+async function loadStory(id){const r=await api('stories/'+id);const st={...normStory(r.story),full:true};const i=S.stories.findIndex(x=>x.id===id);if(i<0)S.stories.unshift(st);else S.stories[i]=st;return st}
+async function loadCatalog(){const cat=await api('catalog');S.chars=cat.chars;S.universes=cat.unis;CFG={...CFG,...cat.cfg};setGen()}
+async function boot(){
+ try{
+  const me=await api('me');ME=me;ADMIN=me.admin;CFG={...CFG,...me.cfg};setGen();AI=me.ai.configured?{}:null;
+  if(!me.user.age&&S.user.age)api('me',{method:'PATCH',body:{age:S.user.age,name:S.user.name}}).catch(()=>{});
+  else S.user.age=me.user.age;S.user.plan=me.user.plan;
+  const [,pe,st]=await Promise.all([loadCatalog(),api('personas'),api('stories')]);
+  S.personas=pe.personas;S.stories=st.stories.map(normStory);
+ }catch(e){toast('Сервер недоступен: '+e.message)}
+ LOADING=false;ANIM=true;render();if(!S.user.age)setTimeout(ageGate,300)}
+function userName(st){if(st.personaId==='main')return S.user.name;const p=per(st.personaId);return p?p.name:'Путник'}
+const fill=(s,st)=>String(s||'').replace(/\{\{char\}\}/g,ch(st.charId)?.name||'Персонаж').replace(/\{\{user\}\}/g,userName(st));
+function stage(r){r=r||{};if(teen()){if(r.fr>55&&r.tr>45)return'Лучшие друзья';if(r.fr>30)return'Друзья';if(r.fr>12||r.tr>15)return'Знакомые';return'Незнакомцы'}
+ if(r.rom>60)return'Пара';if(r.love>45)return'Влюблённость';if(r.sym>40&&r.fr>30)return'Взаимная симпатия';if(r.fr>55)return'Близкие друзья';if(r.fr>30)return'Друзья';if(r.fr>12||r.tr>15)return'Знакомые';return'Незнакомцы'}
+
+/* ---------- утилиты UI ---------- */
+function toast(t){const d=document.createElement('div');d.textContent=t;$('#toast').append(d);setTimeout(()=>d.remove(),3200)}
+function modal(html,wide){$('#modal').innerHTML=`<div class="ov" data-act="ovClose"><div class="md ${wide?'w':''}" role="dialog" aria-modal="true"><button class="btn g s cls" data-act="close" aria-label="Закрыть">${ic('x')}</button>${html}</div></div>`;document.body.style.overflow='hidden';armReveal($('#modal'))}
+function softRender(){const r=route();if(r==='create'||r==='chat'||r==='prefs'||r==='new-story'&&W&&W.step===3||(r==='admin'&&['genres','models','moderation','subs'].includes(atab))||$('#modal').innerHTML){renderNav();return}render()}
+let IO=null,IO2=null;const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const AUTO='#view>h1,#view>.sub,#view>.row,#view .li,#view .kpi,#view .panel,#view fieldset,#view .plan,#view .empty,#view .tabs,#view .scroll,#view .sec,#view .chips>.chip,#view .grid>*,#view .steps>div,#view details,#view .foot>div,#view .copy,#view .rail>*';
+function autoTag(){if(document.body.classList.contains('norv')||route()==='chat')return;$$(AUTO).forEach(e=>{if(e.classList.contains('in')||e.dataset.rvd||e.closest('.hero,.chat,#pv,.md,form,.vis'))return;e.dataset.rvd=1;e.classList.add('rv')});
+ $$('#view .rv').forEach(e=>{if(e.matches('.sec,h1,.sub'))e.classList.add('rv-l');else if(e.matches('.cc'))e.classList.add('rv-c');else if(e.matches('.panel,.bx,.plan,.kpi,fieldset,.empty'))e.classList.add('rv-s');else if(e.matches('.chip'))e.classList.add('rv-p')})}
+function armReveal(root=document){if(root===document)autoTag();if(RM||!('IntersectionObserver' in window)){$$('.rv,.rvx',root).forEach(e=>e.classList.add('in'));countUp(root);return}
+ if(!IO)IO=new IntersectionObserver(es=>{let k=0;es.filter(e=>e.isIntersecting).sort((a,b)=>a.boundingClientRect.top-b.boundingClientRect.top||a.boundingClientRect.left-b.boundingClientRect.left).forEach(e=>{const el=e.target;IO.unobserve(el);const d=Math.min(k++,9)*0.075;el.style.setProperty('--d',d+'s');requestAnimationFrame(()=>el.classList.add('in'));countUp(el);setTimeout(()=>{el.classList.remove('rv','in','rv-l','rv-c','rv-s','rv-p');el.style.removeProperty('--d')},1500+d*1000)})},{threshold:.15,rootMargin:'0px 0px -12% 0px'});
+ if(!IO2)IO2=new IntersectionObserver(es=>es.forEach(e=>{const el=e.target;if(e.isIntersecting&&e.intersectionRatio>=.5){el.classList.add('in');countUp(el)}else if(!e.isIntersecting){el.classList.remove('in');$$('[data-count]',el).forEach(c=>{c._c=0;c.textContent='0'})}}),{threshold:[0,.5]});
+ $$('.rv:not(.in)',root).forEach(e=>IO.observe(e));$$('.rvx',root).forEach(e=>IO2.observe(e))}
+function countUp(root){$$('[data-count]',root).forEach(el=>{if(el._c)return;el._c=1;const to=+el.dataset.count,t0=performance.now(),dl=400+(+getComputedStyle(el.closest('.meter')||el).getPropertyValue('--i')||0)*180;const step=t=>{const p=Math.min(1,Math.max(0,(t-t0-dl)/1100));el.textContent=Math.round(to*(1-Math.pow(1-p,3)));if(p<1)requestAnimationFrame(step)};requestAnimationFrame(step)})}
+const PV={el:null,t:0,h:0,id:null,card:null,busy:0};
+const canHover=matchMedia('(hover:hover) and (pointer:fine)').matches&&!RM;
+function pvGeom(r){const W_=Math.min(innerWidth-20,Math.max(300,r.width*1.5));let left=r.left+r.width/2-W_/2;left=Math.max(10,Math.min(innerWidth-W_-10,left));return{W_,left,top:r.top-24}}
+function pvHide(now_){clearTimeout(PV.t);clearTimeout(PV.h);const run=()=>{const el=PV.el,card=PV.card;if(!el||!el.classList.contains('on'))return;PV.id=null;
+  if(card&&card.isConnected&&!now_){const r=card.getBoundingClientRect(),g=el.getBoundingClientRect();el.classList.remove('open');el.style.transform=`translate(${r.left-g.left}px,${r.top-g.top}px) scale(${r.width/g.width})`;setTimeout(()=>{if(!PV.id){el.classList.remove('on');card.classList.remove('lifted')}},320)}
+  else{el.classList.remove('on','open');if(card)card.classList.remove('lifted')}};now_?run():PV.h=setTimeout(run,140)}
+function pvShow(card){const c=ch(card.dataset.id);if(!c)return;
+ if(!PV.el){PV.el=document.createElement('div');PV.el.id='pv';document.body.append(PV.el);PV.el.addEventListener('mouseenter',()=>clearTimeout(PV.h));PV.el.addEventListener('mouseleave',()=>pvHide());
+  PV.el.addEventListener('mousemove',e=>{const b=PV.el.getBoundingClientRect(),x=(e.clientX-b.left)/b.width-.5,y=(e.clientY-b.top)/b.height-.5;PV.el.style.setProperty('--rx',(-y*7).toFixed(2)+'deg');PV.el.style.setProperty('--ry',(x*9).toFixed(2)+'deg');PV.el.style.setProperty('--gx',((x+.5)*100).toFixed(0)+'%');PV.el.style.setProperty('--gy',((y+.5)*100).toFixed(0)+'%')})}
+ if(PV.card&&PV.card!==card)PV.card.classList.remove('lifted');
+ const cut=(t,n)=>{t=String(t||'');return t.length>n?t.slice(0,n).replace(/\s+\S*$/,'')+'…':t};
+ const sec=(l,v,n)=>v?`<div class="pvs"><h4>${l}</h4><p>${esc(cut(v,n))}</p></div>`:'';
+ const el=PV.el;el.className='';el.style.transition='none';el.style.setProperty('--rx','0deg');el.style.setProperty('--ry','0deg');
+ el.innerHTML=`<div class="pvin"><div class="pvh">${av(c,'')}<span class="rt">${esc(c.rating)}</span><span class="glare"></span></div>
+ <div class="pvb"><b class="pvname">${esc(c.name)}</b><div class="pvmeta">${esc(c.age)} лет${c.pronouns?' · '+esc(c.pronouns):''} · ${c.genres.map(g=>esc(GEN[g]||g)).join(', ')}</div>${c.tagline?`<p class="pvt">${esc(c.tagline)}</p>`:''}
+ <div class="pvx">${sec('Как выглядит',c.looks,140)}${sec('Характер',c.personality,140)}${sec('История',c.bio,180)}
+ <div class="row"><button class="btn p s" data-act="startWith" data-id="${c.id}">${ic('plus',14)}Начать историю</button><button class="btn s" data-act="openChar" data-id="${c.id}">Подробнее</button></div></div></div></div>`;
+ const r=card.getBoundingClientRect(),g=pvGeom(r);el.style.width=g.W_+'px';el.style.left=g.left+'px';el.style.top='0px';el.classList.add('on','measure');
+ const H=el.offsetHeight;let top=Math.max(76,Math.min(innerHeight-H-12,g.top));el.style.top=top+'px';el.classList.remove('measure');
+ el.style.transform=`translate(${r.left-g.left}px,${r.top-top}px) scale(${r.width/g.W_})`;void el.offsetWidth;
+ el.style.transition='';card.classList.add('lifted');PV.card=card;PV.id=c.id;
+ requestAnimationFrame(()=>{el.style.transform='';el.classList.add('open')})}
+if(canHover){document.addEventListener('mouseover',e=>{const card=e.target.closest('#view .cc[data-act=openChar][data-id]');if(!card){if(!e.target.closest('#pv'))pvHide();return}clearTimeout(PV.h);if(PV.id===card.dataset.id&&PV.el&&PV.el.classList.contains('on'))return;clearTimeout(PV.t);PV.t=setTimeout(()=>{if(card.matches(':hover'))pvShow(card)},230)});
+ addEventListener('scroll',()=>pvHide(true),{passive:true});document.addEventListener('click',()=>pvHide(true),true);addEventListener('hashchange',()=>pvHide(true))}
+let HFX=0;
+function heroFx(){const h=$('.hero');if(!h)return;const id=++HFX;
+ const ph=['Детектив под дождём ищет того, кто солгал','Старый особняк хранит чужую тайну','Эльфийка-следопыт целится из тумана','Капитан станции ловит сигнал из бездны',...(teen()?[]:['Вампир на балу спрашивает ваше имя','Друг детства решается на признание'])];
+ const el=$('#typ',h);let pi=0,ci=0,del=false;const tick=()=>{if(id!==HFX||!el.isConnected)return;const t=ph[pi];if(!del){ci++;el.textContent=t.slice(0,ci);if(ci>=t.length){del=true;return setTimeout(tick,2000)}}else{ci--;el.textContent=t.slice(0,ci);if(ci<=0){del=false;pi=(pi+1)%ph.length;return setTimeout(tick,350)}}setTimeout(tick,del?22:48)};setTimeout(tick,RM?0:1300);
+ if(RM)return;
+ h.addEventListener('mousemove',e=>{const b=h.getBoundingClientRect(),x=(e.clientX-b.left)/b.width-.5,y=(e.clientY-b.top)/b.height-.5;h.style.setProperty('--mx',(e.clientX-b.left)+'px');h.style.setProperty('--my',(e.clientY-b.top)+'px');h.style.setProperty('--px',x.toFixed(3));h.style.setProperty('--py',y.toFixed(3));PAR.x=x;PAR.y=y});
+ h.addEventListener('mouseleave',()=>{h.style.setProperty('--px',0);h.style.setProperty('--py',0);PAR.x=0;PAR.y=0});
+ $$('.mag',h).forEach(b=>{b.addEventListener('mousemove',e=>{const r=b.getBoundingClientRect();b.style.transform=`translate(${((e.clientX-r.left-r.width/2)*.2).toFixed(1)}px,${((e.clientY-r.top-r.height/2)*.3).toFixed(1)}px)`});b.addEventListener('mouseleave',()=>{b.style.transform=''})});
+ const cv=$('#stars',h),cx=cv.getContext('2d'),dpr=Math.min(2,devicePixelRatio||1);let W=0,H=0;
+ const size=()=>{W=cv.clientWidth;H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0)};size();const ro=new ResizeObserver(size);ro.observe(cv);
+ const st=[...Array(Math.round(Math.min(170,innerWidth/7)))].map(()=>({x:Math.random(),y:Math.random(),z:Math.random()*.8+.2,r:Math.random()*1.1+.35,p:Math.random()*6.28}));
+ let shoot=null,next=performance.now()+1800,mx=0,my=0;
+ const loop=t=>{if(id!==HFX||!cv.isConnected){ro.disconnect();return}
+  if(scrollY<innerHeight*1.2){mx+=(PAR.x-mx)*.05;my+=(PAR.y-my)*.05;cx.clearRect(0,0,W,H);
+   for(const s_ of st){s_.y-=0.000025*s_.z;if(s_.y<0)s_.y=1;const x=((s_.x*W-mx*50*s_.z)%W+W)%W,y=s_.y*H-my*36*s_.z;cx.globalAlpha=(.3+.7*Math.abs(Math.sin(t*.0009*s_.z+s_.p)))*s_.z;cx.fillStyle='#fff';cx.beginPath();cx.arc(x,y,s_.r*s_.z,0,6.283);cx.fill()}
+   if(!shoot&&t>next){const L=Math.random()<.5;shoot={x:L?W*(.55+Math.random()*.4):W*(.05+Math.random()*.4),y:H*Math.random()*.35,vx:(L?-1:1)*(5+Math.random()*3),vy:2.2+Math.random()*1.6,l:0}}
+   if(shoot){shoot.l++;shoot.x+=shoot.vx;shoot.y+=shoot.vy;const tx=shoot.x-shoot.vx*16,ty=shoot.y-shoot.vy*16,g=cx.createLinearGradient(shoot.x,shoot.y,tx,ty);g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(1,'rgba(255,255,255,0)');cx.globalAlpha=Math.max(0,1-shoot.l/60);cx.strokeStyle=g;cx.lineWidth=1.5;cx.beginPath();cx.moveTo(shoot.x,shoot.y);cx.lineTo(tx,ty);cx.stroke();cx.globalAlpha=Math.max(0,1-shoot.l/60);cx.beginPath();cx.arc(shoot.x,shoot.y,1.6,0,6.283);cx.fill();if(shoot.l>60){shoot=null;next=t+2600+Math.random()*4200}}
+   cx.globalAlpha=1}
+  requestAnimationFrame(loop)};requestAnimationFrame(loop)}
+const PAR={x:0,y:0};
+addEventListener('scroll',()=>{if(RM)return;const hc=$('.hero .hc');if(!hc)return;const y=Math.min(scrollY,900);hc.style.transform=`translateY(${(y*.32).toFixed(1)}px)`;hc.style.opacity=Math.max(0,1-y/560).toFixed(3);const fl=$('.hero .floaters');if(fl)fl.style.transform=`translateY(${(-y*.35).toFixed(1)}px)`;fl.style.opacity=Math.max(0,1-y/420).toFixed(3)},{passive:true});
+function closeModal(){$('#modal').innerHTML='';document.body.style.overflow=''}
+function confirmBox(text,yes){modal(`<h2>Подтвердите действие</h2><p class="sub" style="margin-top:10px">${esc(text)}</p><div class="row"><button class="btn d" id="cfYes">Да, выполнить</button><button class="btn" data-act="close">Отмена</button></div>`);$('#cfYes').onclick=()=>{closeModal();yes()}}
+function notify(type,text){S.notifs.unshift({id:uid(),type,text,t:now(),read:false});save()}
+const route=()=>location.hash.slice(1)||'discover';
+const go=r=>{if(location.hash.slice(1)===r)render();else location.hash=r};
+function resizeImg(file,max=320){return new Promise((res,rej)=>{if(!file||!file.type.startsWith('image/'))return rej();const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const k=Math.min(1,max/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',.82))};im.onerror=rej;im.src=r.result};r.onerror=rej;r.readAsDataURL(file)})}
+
+/* ---------- навигация ---------- */
+const NAV=[['discover','Discover','home'],['stories','Истории','book'],['new-story','Начать историю','plus'],['create','Создать персонажа','spark'],['my-characters','Мои персонажи','user'],['personas','Мои образы','mask'],['universes','Вселенные','globe'],['favorites','Избранное','bookmark'],['notifications','Уведомления','bell'],['-'],['premium','Premium','crown'],['prefs','Настройки','gear'],['help','Помощь','help'],['admin','Админ-панель','shield']];
+function renderNav(){const r=route(),un=S.notifs.filter(n=>!n.read).length;
+ $('#tnav').innerHTML=[['discover','Discover'],['stories','Истории'],['my-characters',ADMIN?'Каталог':'Мои заявки'],['personas','Образы'],['universes','Вселенные'],['premium','Premium']].map(n=>`<a href="#${n[0]}" class="${r===n[0]?'on':''}">${n[1]}</a>`).join('');
+ $('#tright').innerHTML=`<a class="icb" href="#discover" data-act="focusSearch" aria-label="Поиск">${ic('search',17)}</a><a class="icb" href="#notifications" aria-label="Уведомления">${ic('bell',17)}${un?'<i class="bd"></i>':''}</a><a class="btn p s startb" href="#new-story">${ic('plus',15)}Начать историю</a><button class="avb" data-act="accMenu" aria-label="Меню аккаунта">${av(S.user,'a36')}</button>`;
+ $('#acc').innerHTML=`<div class="hd">${av(S.user,'a36')}<div><b>${esc(S.user.name)}</b><small>@${esc(S.user.nick)} · ${S.user.plan==='free'?'Free':S.user.plan==='premium'?'Premium':'Creator'}</small></div></div>`+NAV.filter(n=>n[0]!=='-'&&(n[0]!=='admin'||ADMIN)&&(n[0]!=='create'||canCreate())).map(n=>`<a href="#${n[0]}">${ic(n[2],16)}${n[1]}${n[0]==='notifications'&&un?` · ${un}`:''}</a>`).join('')+`<a href="#profile">${ic('user',16)}Профиль</a>`;
+ $('#bnav').innerHTML=[['discover','Главная','home'],['stories','Истории','book'],['new-story','Начать','plus'],['personas','Образы','mask'],['profile','Профиль','user']].map(n=>`<a href="#${n[0]}" class="${r===n[0]?'on':''} ${n[0]==='new-story'?'mid':''}">${ic(n[2])}${n[1]}</a>`).join('')}
+
+/* ---------- карточки ---------- */
+const card=c=>`<article class="cc rv" data-act="openChar" data-id="${c.id}" tabindex="0"><div class="cv">${av(c,'')}<span class="rt">${c.draft?'Черновик':esc(c.rating)}</span></div><div class="bd"><b>${esc(c.name)}</b><p>${esc(c.tagline)}</p><div class="meta"><span>${ic('chat',14)}${num(chats(c))}</span><span>${ic('heart',14)}${num(likes(c))}</span></div></div></article>`;
+const uniChars=u=>S.chars.filter(c=>c.universeId===u.id);
+const ucard=u=>`<article class="cc rv" data-act="openUni" data-id="${u.id}" tabindex="0"><div class="cv" style="aspect-ratio:16/10">${u.img?`<img class="av" src="${esc(u.img)}" alt="" style="border-radius:0;width:100%;height:100%">`:`<svg class="av" viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" style="border-radius:0;width:100%;height:100%"><defs><linearGradient id="ug${u.hue}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${u.hue} 5% 46%)"/><stop offset="1" stop-color="#0b0b0c"/></linearGradient></defs><rect width="160" height="100" fill="url(#ug${u.hue})"/><circle cx="118" cy="30" r="14" fill="rgba(255,255,255,.35)"/><path d="M0 80l30-22 24 14 34-30 30 24 42-20v54H0z" fill="rgba(8,8,14,.55)"/><path d="M0 92l40-14 40 8 40-12 40 10v16H0z" fill="rgba(8,8,14,.7)"/></svg>`}<span class="rt">${u.public?'Публичная':'Приватная'}</span></div><div class="bd"><b>${esc(u.name)}</b><p>${esc(u.desc)}</p><div class="meta"><span>${ic('user',14)}${uniChars(u).length}</span><span>${ic('heart',14)}${num(u.likes||0)}</span><span style="margin-left:auto">@${esc(creator(u.creatorId).nick)}</span></div></div></article>`;
+
+/* ---------- DISCOVER ---------- */
+let filt={g:'',sort:'pop'},QS='',qT;
+const canCreate=()=>ADMIN||(CFG.allowSubs&&!!DB&&!!ME);
+const cbtn=(cls='')=>canCreate()?`<button class="btn p ${cls}" data-act="newChar" data-ai="1">${ic('spark',15)}${ADMIN?'Создать персонажа':'Предложить персонажа'}</button>`:'';
+const _sb=0,srchBox=()=>`<label class="srch dsrch">${ic('search',16)}<input id="q" type="search" value="${esc(QS)}" placeholder="Имя, описание, жанр, тег" aria-label="Поиск персонажей" autocomplete="off"></label>`;
+function vDiscover(){
+ const q=QS.trim().toLowerCase();
+ let list=S.chars.filter(visible);
+ const loadBox=`<div class="empty rv" style="margin-top:24px"><h2>Загружаю каталог…</h2><p>Персонажи подгружаются из общего каталога.</p></div>`;
+ if(q||filt.g){
+  if(q)list=list.filter(c=>[c.name,c.tagline,c.personality,creator(c.creatorId).nick,...c.genres,...c.genres.map(g=>GEN[g]),...c.tags].join(' ').toLowerCase().includes(q));
+  if(filt.g)list=list.filter(c=>c.genres.includes(filt.g));
+  list.sort((a,b)=>filt.sort==='new'?b.created-a.created:filt.sort==='chats'?chats(b)-chats(a):likes(b)-likes(a));
+  return`<h1 class="rv">${filt.g&&!q?esc(GEN[filt.g]||'Жанр'):'Поиск'}</h1><p class="sub rv">${q?`По запросу «${esc(q)}» — `:''}${list.length} персонажей</p>${filters()}${LOADING?loadBox:list.length?`<div class="grid">${list.map(card).join('')}</div>`:`<div class="empty rv"><h2>Ничего не нашлось</h2><p>Попробуйте другой запрос или жанр.</p>${cbtn()}</div>`}`}
+ const tpl=TEMPLATES.filter(t=>!(t.rom&&teen()));
+ const top=[...list].sort((a,b)=>chats(b)-chats(a)||likes(b)-likes(a)).slice(0,6);
+ const rail=(t,arr,sub='',g='')=>arr.length?`<div class="sec rv"><h2>${t}</h2><small>${sub}</small>${g?`<button class="btn g s" style="margin-left:auto" data-act="filtG" data-g="${esc(g)}">Все ${ic('cont',14)}</button>`:''}</div><div class="rail">${arr.join('')}</div>`:'';
+ const gens=CFG.genres.filter(g=>genOk(g.id));
+ const orbItems=(list.length?list.slice(0,10).map(c=>av(c,'a28')):gens.map(g=>`<b class="gl">${esc(g.name[0])}</b>`));
+ const OK_=innerWidth>=1600?1.33:1;const pts=(arr,r,off)=>arr.map((h,i)=>`<span class="pt" style="--a:${off+i*360/arr.length}deg;--r:${Math.round(r*OK_)}px"><span class="pin"><span class="pin2"><span style="--i:${i}">${h}</span></span></span></span>`).join('');
+ const o1=orbItems.filter((_,i)=>i%2===0),o2=orbItems.filter((_,i)=>i%2===1);
+ const words='Истории, которые помнят каждое ваше слово'.split(' ').map((w,i)=>`<span class="w" style="--i:${i}">${w}</span>`).join(' ');
+ const fls=(list.length?list.slice(0,6).map(c=>av(c,'')):gens.slice(0,6).map(g=>`<b class="gl">${esc(g.name[0])}</b>`));
+ const FP=[[9,22,.9],[16,48,.5],[6,62,.7],[88,18,.6],[92,44,1],[82,60,.45]];
+ return`<section class="hero"><canvas id="stars" aria-hidden="true"></canvas><div class="floaters" aria-hidden="true">${fls.map((h,k)=>`<span class="fl" style="left:${FP[k][0]}%;top:${FP[k][1]}%;--z:${FP[k][2]};--k:${k}"><span class="fb"><span class="fi">${h}</span></span></span>`).join('')}</div>
+ <div class="hc"><span class="pill rv">${ic('spark',13)}Платформа интерактивных историй</span>
+ <h1 class="big">${words}</h1>
+ <div class="typer rv">${ic('chat',15)}<span id="typ"></span><i class="caret"></i></div>
+ <p class="lead rv">Выбирайте AI-персонажа, входите в свой образ и проживайте сюжеты, где у каждой истории своя память и свои отношения.</p>
+ <div class="row rv"><button class="btn p mag" data-act="go" data-r="new-story">Начать историю</button>${canCreate()?`<button class="btn mag" data-act="newChar" data-ai="1">${ic('spark',15)}${ADMIN?'AI Creator':'Предложить персонажа'}</button>`:`<a class="btn mag" href="#my-characters">${ic('list',15)}Каталог</a>`}</div>
+ <div class="hstats rvx"><span><b data-count="${list.length}">0</b>персонажей</span><i></i><span><b data-count="${gens.length}">0</b>жанров</span><i></i><span><b>∞</b>историй</span></div></div>
+ <div class="horizon rv"><span class="glint"></span></div>${top.length?`<div class="cen"><span class="pill rv">Выбор сообщества</span><h2 class="rv">Персонажи, с которыми говорят чаще всего</h2>
+ <div class="strip">${top.map((c,i)=>`<button class="sc rv ${i===0?'hl':''}" data-act="openChar" data-id="${c.id}">${av(c,'a28')}<span>${esc(c.name)}</span></button>`).join('')}</div></div>`:''}</section>
+ ${filters()}
+ ${LOADING?loadBox:list.length?'':`<div class="empty rv" style="margin-top:24px"><h2>Каталог скоро наполнится</h2><p>${ADMIN?`Создайте первых персонажей — по несколько на каждый жанр: ${gens.map(g=>esc(g.name)).join(', ')}.`:'Первые персонажи уже готовятся. Загляните чуть позже.'}</p><div class="row" style="justify-content:center">${cbtn()}</div></div>`}
+ ${S.stories.length?rail('Продолжить историю',S.stories.slice().sort((a,b)=>b.updated-a.updated).slice(0,8).map(storyCard)):''}
+ ${gens.map(g=>{const l=list.filter(c=>c.genres.includes(g.id)).sort((a,b)=>likes(b)-likes(a)||b.created-a.created);return rail(esc(g.name),l.map(card),`${l.length} персонажей`,g.id)}).join('')}
+ ${list.length>3?rail('Новые',[...list].sort((a,b)=>b.created-a.created).slice(0,10).map(card)):''}
+ <div class="sec rv"><h2>Сюжеты для старта</h2><small>шаблоны истории</small></div><div class="chips rv">${tpl.map(t=>`<button class="chip" data-act="useTpl" data-id="${t.id}">${esc(t.ru)} · ${t.name}</button>`).join('')}</div>
+ ${S.universes.some(u=>u.public&&u.status!=='hidden')?`<div class="sec rv"><h2>Вселенные</h2></div><div class="grid">${S.universes.filter(u=>u.public&&u.status!=='hidden').map(ucard).join('')}</div>`:''}
+ <section class="secc rv"><span class="pill">Возможности</span><h2>Всё для живых историй</h2><p>Память, отношения, миры и ваши образы работают вместе — и никогда не смешиваются между историями.</p></section>
+ <div class="bento">
+  <div class="panel bx rv"><div class="ttl"><i>${ic('brain',17)}</i><div><b>Долговременная память</b><small>ИИ сам выделяет события, имена, договорённости и места. Вы можете всё поправить.</small></div></div>
+   <div class="vis memv rvx">${[['Событие','Нашёл второй ключ в старой прачечной'],['Договорённость','Встретиться у моста ровно в полночь'],['Персонаж','Инспектор Кроу что-то скрывает'],['Место','Офис над закрытой прачечной'],['Ситуация','Дождь, погоня, свет фонарей']].map(([k,t],i)=>`<div class="memi" style="--i:${i}"><span class="k">${k}</span><p><span class="engr">${t}</span></p></div>`).join('')}<span class="scan"></span></div></div>
+  <div class="panel bx rv"><div class="ttl"><i>${ic('heart',17)}</i><div><b>Система отношений</b><small>Дружба, доверие и симпатия растут постепенно — только по событиям сюжета.</small></div></div>
+   <div class="vis relv rvx" style="padding:16px"><span class="stage">${ic('heart',13)}${teen()?'Друзья':'Взаимная симпатия'}</span>${[['Дружба',62],['Доверие',48],[teen()?'Близость':'Симпатия',44],['Эмоциональная близость',36]].map(([l,v],i)=>`<div class="meter" style="--i:${i}"><span>${l}</span><span data-count="${v}">0</span><div class="bar"><i style="--w:${v}%"></i></div></div>`).join('')}</div></div>
+  <div class="panel bx rv"><div class="ttl"><i>${ic('globe',17)}</i><div><b>Вселенные</b><small>Правила мира, локации и лор — ИИ соблюдает их в каждой истории.</small></div></div>
+   <div class="vis orbv rvx"><span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span><div class="spin s1">${pts(o1,150,200)}</div><div class="spin s2">${pts(o2,100,230)}</div><span class="core">${ic('globe',18)}</span></div></div>
+  <div class="panel bx rv"><div class="ttl"><i>${ic('mask',17)}</i><div><b>User Persona</b><small>Несколько собственных образов: внешность, характер, биография. Переключайтесь между ними в любой истории.</small></div></div>
+   <div class="vis deckv rvx">${[['Странница',200,'6%','30%',-9],['Детектив',40,'25%','18%',-3],['Капитан',300,'45%','12%',4],['Бард',120,'64%','24%',10]].map(([n,h,l,t,r],i)=>`<div class="stk" style="left:${l};top:${t};--r:${r}deg;--i:${i}">${av({name:n,hue:h},'')}<b style="font-weight:500">${n}</b><span class="note">образ</span></div>`).join('')}</div></div>
+ </div>
+ <footer class="foot rv"><div><a class="logo" href="#discover" style="padding:0;color:#fff"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M2 2h9v5H7v4H2zM13 6h9v5h-5v4h-4zM2 13h5v9H2zM9 17h5v5H9z"/></svg>AI Roleplay</a><p class="note" style="max-width:34ch;margin-top:10px">AI-персонажи, ваши образы, вселенные и истории с долговременной памятью.</p></div>
+ <div><h3>Платформа</h3><a href="#discover">Discover</a><a href="#stories">Истории</a><a href="#universes">Вселенные</a><a href="#premium">Premium</a></div>
+ <div><h3>Ваше</h3><a href="#my-characters">${ADMIN?'Каталог персонажей':'Мои заявки'}</a><a href="#personas">Мои образы</a><a href="#favorites">Избранное</a></div>
+ <div><h3>Поддержка</h3><a href="#help">Помощь</a><a href="#prefs">Настройки</a>${ADMIN?'<a href="#admin">Админ-панель</a>':''}</div></footer>
+ <div class="copy"><span>© 2026 AI Roleplay</span><span>Прототип: ответы ИИ настоящие, оплата не подключена</span></div>`}
+const filters=()=>`<div class="row frow rv" style="margin:26px 0 4px">${srchBox()}<div class="chips fchips" style="flex:1">${['',...CFG.genres.map(g=>g.id)].filter(genOk).map(g=>`<button class="chip ${filt.g===g?'on':''}" data-act="filtG" data-g="${esc(g)}">${g?esc(GEN[g]):'Все'}</button>`).join('')}</div><select class="i" style="width:auto;border-radius:99px" id="sortSel" aria-label="Сортировка"><option value="pop" ${filt.sort==='pop'?'selected':''}>По популярности</option><option value="new" ${filt.sort==='new'?'selected':''}>Новые</option><option value="chats" ${filt.sort==='chats'?'selected':''}>По чатам</option></select></div>`;
+const storyCard=s=>{const c=ch(s.charId)||{name:'Удалённый персонаж'};const l=s.msgs[s.msgs.length-1];return`<article class="cc rv" data-act="openStory" data-id="${s.id}" tabindex="0"><div class="cv" style="aspect-ratio:16/11">${av(c,'')}<span class="rt">${esc(stage(s.rel))}</span></div><div class="bd"><b>${esc(s.title)}</b><p>${esc(l?l.text.replace(/\*/g,''):'')}</p><div class="meta"><span>${esc(c.name)}</span><span style="margin-left:auto">${ago(s.updated)}</span></div></div></article>`};
+const revsOf=c=>DB?REVS.filter(r=>r.charId===c.id).sort((a,b)=>b.t-a.t):(c.reviews||[]);
+
+/* ---------- ПРОФИЛЬ ПЕРСОНАЖА ---------- */
+function openChar(id){const c=ch(id);if(!c)return;const cr=creator(c.creatorId),mine=ADMIN,fav=S.favs.chars.includes(id),lk=S.liked.includes(id),u=uni(c.universeId);
+ const my=S.stories.filter(s=>s.charId===id);
+ const kv=(t,v)=>v?`<div class="kv"><h3>${t}</h3><p>${esc(v)}</p></div>`:'';
+ modal(`<div class="cprof"><div>${av(c,'big')}${c.gallery?.length?`<div class="gal" style="margin-top:10px">${c.gallery.map(g=>`<img src="${esc(g)}" alt="">`).join('')}</div>`:''}</div><div>
+ <div class="row" style="margin-bottom:4px"><span class="tag">${esc(c.rating)}</span>${c.draft?'<span class="tag">Черновик</span>':''}${!c.public?'<span class="tag">Скрыт из каталога</span>':''}${c.status==='hidden'?'<span class="tag" style="color:var(--bad)">Скрыт модерацией</span>':''}</div>
+ <h1>${esc(c.name)}</h1><p class="sub" style="margin-bottom:10px">${esc(c.age)} лет${c.pronouns?' · '+esc(c.pronouns):''} · автор <a href="#" data-act="openCreator" data-id="${esc(cr.id)}">@${esc(cr.nick)}</a>${u?` · вселенная <a href="#" data-act="openUni" data-id="${u.id}">${esc(u.name)}</a>`:''}</p>
+ <div class="chips" style="margin-bottom:14px">${c.genres.map(g=>`<span class="tag">${esc(GEN[g]||g)}</span>`).join('')}${c.tags.map(t=>`<span class="tag" style="color:var(--mut)">#${esc(t)}</span>`).join('')}</div>
+ <div class="row" style="margin-bottom:18px"><button class="btn p" data-act="startWith" data-id="${id}">${ic('plus')}Начать историю</button><button class="btn" data-act="like" data-id="${id}" aria-pressed="${lk}" style="${lk?'background:#fff;color:#0a0a0a':''}">${ic('heart')}${num(likes(c))}</button><button class="btn" data-act="favChar" data-id="${id}">${ic('bookmark')}${fav?'В избранном':'В избранное'}</button><button class="btn" data-act="share" data-id="${id}">${ic('share')}Поделиться</button>${mine?`<button class="btn" data-act="editChar" data-id="${id}">${ic('edit')}Редактировать</button><button class="btn d" data-act="delChar" data-id="${id}" aria-label="Удалить">${ic('trash')}</button>`:`<button class="btn g" data-act="report" data-kind="character" data-id="${id}">${ic('flag')}Пожаловаться</button>`}</div>
+ ${kv('Описание',c.tagline)}${kv('Внешность',c.looks)}${kv('Характер',c.personality)}${kv('Биография',c.bio)}${kv('Интересы и привычки',c.interests)}${kv('Стиль речи',c.speech)}${kv('Поведение',c.behavior)}${kv('Отношение к другим',c.relations)}${kv('Сценарий',c.scenario)}${kv('Первое сообщение',c.greeting)}
+ ${my.length?`<h3 style="margin-top:18px">Ваши истории с ${esc(c.name)}</h3><div class="list">${my.map(s=>`<div class="li" style="cursor:pointer" data-act="openStory" data-id="${s.id}"><div class="t"><b>${esc(s.title)}</b><small>${esc(stage(s.rel))} · ${s.msgs.length} сообщений · ${ago(s.updated)}</small></div>${ic('cont')}</div>`).join('')}</div>`:''}
+ </div></div>`,true)}
+
+/* ---------- ИСТОРИИ ---------- */
+function vStories(){const l=S.stories.slice().sort((a,b)=>b.updated-a.updated);
+ return`<div class="row" style="margin-bottom:18px"><div><h1>Истории</h1><p class="sub" style="margin:0">Каждая история — отдельная сюжетная линия со своей памятью и отношениями.</p></div><div class="sp"></div><button class="btn p" data-act="go" data-r="new-story">${ic('plus')}Новая история</button></div>
+ ${l.length?`<div class="list">${l.map(s=>{const c=ch(s.charId)||{name:'Удалён'};const p=s.personaId==='main'?{name:S.user.name}:per(s.personaId);const last=s.msgs[s.msgs.length-1];return`<div class="li">${av(c,'a44')}<div class="t" style="cursor:pointer" data-act="openStory" data-id="${s.id}"><b>${esc(s.title)}</b><small>${esc(c.name)}${p?' × '+esc(p.name):''} · ${esc(stage(s.rel))} · ${ago(s.updated)}</small><small>${esc(last?last.text.replace(/\*/g,''):'')}</small></div><button class="btn s" data-act="openStory" data-id="${s.id}">Открыть</button><button class="btn s g d" data-act="delStory" data-id="${s.id}" aria-label="Удалить историю">${ic('trash',16)}</button></div>`}).join('')}</div>`
+ :`<div class="empty"><h2>Историй пока нет</h2><p>Выберите персонажа, свой образ и сюжет — и начните первую.</p><button class="btn p" data-act="go" data-r="new-story">${ic('plus')}Начать историю</button></div>`}`}
+
+/* ---------- МАСТЕР ИСТОРИИ ---------- */
+let W=null;const newW=()=>({step:1,charId:null,personaId:null,title:'',genres:[],scenario:'',place:'',mood:'',backstory:'',rules:'',universeId:'',tpl:null});
+function vWizard(){if(!W)W=newW();const st=W.step;
+ const steps=['AI-персонаж','Ваш образ','Сюжет','Начало'].map((t,i)=>`<div class="${i+1===st?'on':i+1<st?'dn':''}"><b>Шаг ${i+1}</b>${t}</div>`).join('');
+ let body='';
+ if(st===1){const all=S.chars.filter(visible);
+  const pc=c=>`<div class="cc pick ${W.charId===c.id?'on':''}" data-act="wPick" data-id="${c.id}" tabindex="0"><div class="cv" style="aspect-ratio:1">${av(c,'')}</div><div class="bd"><b>${esc(c.name)}</b><p>${esc(c.tagline)}</p></div></div>`;
+  body=`${canCreate()?`<div class="row" style="margin-bottom:16px"><button class="btn" data-act="newChar" data-w="1">${ic('plus')}${ADMIN?'Создать персонажа':'Предложить персонажа'}</button>${ADMIN?`<button class="btn" data-act="newChar" data-w="1" data-ai="1">${ic('spark')}Через AI Creator</button>`:''}</div>`:''}${all.length?CFG.genres.filter(g=>genOk(g.id)).map(g=>{const l=all.filter(c=>c.genres.includes(g.id));return l.length?`<h3 style="margin-top:8px">${esc(g.name)}</h3><div class="grid" style="margin-bottom:18px">${l.map(pc).join('')}</div>`:''}).join(''):'<div class="empty"><p>Персонажей пока нет.</p></div>'}`}
+ if(st===2){const op=(id,name,sub,o)=>`<div class="li pick ${W.personaId===id?'on':''}" data-act="wPer" data-id="${id}" style="cursor:pointer" tabindex="0">${o?av(o,'a44'):`<div class="a44" style="display:grid;place-items:center;border-radius:50%;background:var(--bg2)">${ic(id==='none'?'x':'user')}</div>`}<div class="t"><b>${esc(name)}</b><small>${esc(sub)}</small></div></div>`;
+  body=`<div class="row" style="margin-bottom:16px"><button class="btn" data-act="newPersona" data-w="1">${ic('plus')}Создать новый образ</button></div><div class="list">${S.personas.map(p=>op(p.id,p.name,[p.age&&p.age+' лет',p.short].filter(Boolean).join(' · '),p)).join('')}${op('main','Основной профиль',S.user.name,S.user)}${op('none','Без образа','Персонаж будет обращаться к вам нейтрально',null)}</div>`}
+ if(st===3){const c=ch(W.charId);
+  body=`<h3>Шаблон сюжета</h3><div class="chips" style="margin-bottom:18px">${TEMPLATES.filter(t=>!(t.rom&&teen())).map(t=>`<button class="chip ${W.tpl===t.id?'on':''}" data-act="wTpl" data-id="${t.id}">${esc(t.ru)}</button>`).join('')}</div>
+  <form id="wf" class="fg"><div class="f"><label for="w_title">Название истории</label><input class="i" id="w_title" name="title" value="${esc(W.title)}" placeholder="Например: Дождь над Северным кварталом"></div>
+  <div class="f"><label for="w_uni">Вселенная</label><select class="i" id="w_uni" name="universeId"><option value="">Без вселенной</option>${S.universes.filter(u=>u.public||u.creatorId==='me').map(u=>`<option value="${u.id}" ${W.universeId===u.id?'selected':''}>${esc(u.name)}</option>`).join('')}</select></div>
+  <div class="f" style="grid-column:1/-1"><label>Жанры</label><div class="chips" id="wgen">${Object.keys(GEN).filter(genOk).map(g=>`<button type="button" class="chip ${W.genres.includes(g)?'on':''}" data-act="tglChip" data-g="${g}">${GEN[g]}</button>`).join('')}</div></div>
+  ${[['scenario','Начальный сценарий'],['place','Место действия'],['mood','Атмосфера'],['backstory','Предыстория'],['rules','Дополнительные правила']].map(([k,l])=>`<div class="f" ${k==='scenario'||k==='backstory'?'style="grid-column:1/-1"':''}><label for="w_${k}">${l}</label>${k==='place'||k==='mood'?`<input class="i" id="w_${k}" name="${k}" value="${esc(W[k])}">`:`<textarea class="i" id="w_${k}" name="${k}" placeholder="${k==='rules'?'Например: без смертей главных героев; медленное развитие отношений':''}">${esc(W[k])}</textarea>`}</div>`).join('')}</form>
+  <p class="note">Используйте {{char}} и {{user}} — они заменятся именем персонажа (${esc(c?.name||'')}) и вашего образа.</p>`}
+ if(st===4){const c=ch(W.charId),p=W.personaId==='main'?S.user:per(W.personaId),u=uni(W.universeId);
+  body=`<div class="panel" style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-items:start">${av(c,'a96')}<div><h2>${esc(W.title||'История с '+c.name)}</h2><p class="sub" style="margin:6px 0 12px">${esc(c.name)} × ${esc(p?p.name:'без образа')}${u?' · '+esc(u.name):''}</p><div class="chips" style="margin-bottom:12px">${W.genres.map(g=>`<span class="tag">${GEN[g]}</span>`).join('')}</div>${W.scenario?`<div class="kv"><h3>Сценарий</h3><p>${esc(W.scenario)}</p></div>`:''}${W.place?`<div class="kv"><h3>Место</h3><p>${esc(W.place)}</p></div>`:''}${W.mood?`<div class="kv"><h3>Атмосфера</h3><p>${esc(W.mood)}</p></div>`:''}</div></div><p class="note" style="margin-top:12px">Будет создана отдельная сюжетная линия: собственная память и отношения, не смешиваются с другими историями.</p>`}
+ const ok=st===1?!!W.charId:st===2?!!W.personaId:true;
+ return`<h1>Новая история</h1><p class="sub">Четыре шага — и персонаж встретит вас первым сообщением.</p><div class="steps">${steps}</div>${body}<div class="row" style="margin-top:22px">${st>1?`<button class="btn" data-act="wStep" data-d="-1">${ic('back')}Назад</button>`:''}<div class="sp"></div>${st<4?`<button class="btn p" data-act="wStep" data-d="1" ${ok?'':'disabled'}>Далее</button>`:`<button class="btn p" data-act="wStart">${ic('spark')}Начать историю</button>`}</div>`}
+function syncW(){const f=$('#wf');if(!f)return;['title','scenario','place','mood','backstory','rules','universeId'].forEach(k=>{if(f.elements[k])W[k]=f.elements[k].value});W.genres=$$('#wgen .chip.on').map(b=>b.dataset.g)}
+async function startStory(){const c=ch(W.charId);if(!c)return;
+ if(teen()&&romanceChar(c))return toast('Этот персонаж недоступен для вашей возрастной категории');
+ const b=$('[data-act=wStart]');if(b){b.disabled=true;b.textContent='Создаю…'}
+ try{const r=await api('stories',{method:'POST',body:{charId:c.id,personaId:W.personaId,universeId:W.universeId,title:W.title,genres:W.genres,scenario:W.scenario,place:W.place,mood:W.mood,backstory:W.backstory,rules:W.rules}});
+  const st={...normStory(r.story),full:true};S.stories.unshift(st);S.cur=st.id;c.chats=(c.chats||0)+1;W=null;save();go('chat')}
+ catch(e){apiErr(e);if(b){b.disabled=false;b.textContent='Начать историю'}}}
+
+/* ---------- ЧАТ ---------- */
+let busy=null;
+function vChat(){const st=sto(S.cur)||S.stories.slice().sort((a,b)=>b.updated-a.updated)[0];
+ if(!st)return`<div class="empty"><h2>Нет открытой истории</h2><p>Начните новую историю, чтобы общаться с персонажем.</p><button class="btn p" data-act="go" data-r="new-story">${ic('plus')}Начать историю</button></div>`;
+ S.cur=st.id;if(!st.full){if(!st._ld){st._ld=1;loadStory(st.id).then(()=>{if(route()==='chat')render()}).catch(e=>{st._ld=0;apiErr(e)})}return`<div class="empty" style="margin-top:40px"><h2>Загружаю историю…</h2></div>`}const c=ch(st.charId);
+ if(!c)return`<div class="empty"><h2>Персонаж этой истории удалён</h2><button class="btn d" data-act="delStory" data-id="${st.id}">Удалить историю</button></div>`;
+ const un=userName(st),pu=st.personaId==='main'?S.user:per(st.personaId)||{name:un,hue:220};
+ const used=ME.usage.used||0,limT=ME.usage.limit==null?'∞':ME.usage.limit;
+ const lastA=[...st.msgs].reverse().find(m=>m.role==='a');
+ return`<div class="chat"><section class="cmain">
+ <div class="chead"><span data-act="openChar" data-id="${c.id}" style="cursor:pointer">${av(c,'a44')}</span><div style="flex:1;min-width:0"><b>${esc(c.name)}</b><small>${esc(st.title)} · ${esc(stage(st.rel))}</small></div>
+ <select class="i" id="stSel" style="width:auto;max-width:200px;min-height:38px;padding:6px 10px" aria-label="Переключить историю">${S.stories.map(s=>`<option value="${s.id}" ${s.id===st.id?'selected':''}>${esc(s.title)}</option>`).join('')}</select>
+ <button class="btn s mobonly" data-act="sidePanel" aria-label="Память и отношения">${ic('brain',16)}</button><button class="btn s" data-act="genSet" aria-label="Настройки генерации">${ic('gear',16)}</button><button class="btn s" data-act="go" data-r="new-story" aria-label="Новая история">${ic('plus',16)}</button></div>
+ <div class="msgs" id="msgs">${st.msgs.map(m=>msgHtml(m,c,pu,m===lastA)).join('')}</div>
+ <div class="comp"><div class="box"><textarea id="inp" rows="1" placeholder="Напишите от лица ${esc(un)}… *действия в звёздочках*" maxlength="4000" ${busy?'disabled':''}></textarea>${busy?`<button class="btn s" data-act="stop">${ic('stop',16)}Стоп</button>`:`<button class="btn p s" data-act="send" aria-label="Отправить" ${AI?'':'disabled'}>${ic('send',16)}</button>`}</div>
+ <div class="hint"><span>${AI?`Модель: ${esc(ME.ai.model)}`:'ИИ не настроен — добавьте NVIDIA_API_KEY в Vercel'}</span>${ME.usage.limit?`<span>Ответов сегодня: ${used}/${limT}</span>`:''}${ME.usage.delay>0?`<span>Тариф Free: ответ через ~${ME.usage.delay} с · <a href="#premium">мгновенно на Premium</a></span>`:`<span>Тариф ${esc(S.user.plan==='creator'?'Creator':S.user.plan==='premium'?'Premium':'Free')}: мгновенные ответы</span>`}<span>Enter — отправить, Shift+Enter — новая строка</span></div></div>
+ </section><aside class="cside" id="cside">${sidePanel(st,c,pu)}</aside></div>`}
+const msgHtml=(m,c,pu,isLast)=>{const u=m.role==='u';return`<div class="m ${u?'u':''}" data-mid="${m.id}">${av(u?pu:c,'a36')}<div class="bub"><div class="who">${esc(u?pu.name:c.name)}${m.edited?'<small>изменено</small>':''}</div>${m.typing&&m.wait?`<div class="tx waitbox"><span class="dots"><i></i><i></i><i></i></span><span>${esc(c.name)} обдумывает ответ… <b class="wcd">${Math.max(1,Math.ceil((m.wait-now())/1000))} с</b></span><div class="wbar"><i style="animation-duration:${Math.max(.5,(m.wait-now())/1000)}s"></i></div><small>Бесплатный тариф. На <a href="#premium">Premium</a> персонаж отвечает мгновенно.</small></div>`:m.typing&&!m.text?`<div class="tx"><span class="dots"><i></i><i></i><i></i></span></div>`:`<div class="tx ${m.typing?'typing':''}">${fmt(m.text)}</div>`}${m.typing?'':`<div class="acts">${!u&&isLast?`<button class="btn g s" data-act="regen" title="Перегенерировать">${ic('redo',15)}Ещё вариант</button><button class="btn g s" data-act="contin" title="Продолжить">${ic('cont',15)}Продолжить</button>`:''}<button class="btn g s" data-act="editMsg" data-id="${m.id}" aria-label="Редактировать">${ic('edit',15)}</button><button class="btn g s" data-act="delMsg" data-id="${m.id}" aria-label="Удалить">${ic('trash',15)}</button></div>`}</div></div>`};
+function sidePanel(st,c,pu){const L=lim();
+ return`<div><h3>Отношения</h3><div class="stage">${ic('heart',14)}${esc(stage(st.rel))}</div>${REL.filter(r=>!(r[2]&&teen())).map(([k,l,p])=>`<div class="meter"><span>${l}</span><span>${st.rel[k]}</span><div class="bar ${p?'pk':''}"><i style="width:${st.rel[k]}%"></i></div></div>`).join('')}<p class="note">Меняется постепенно по событиям этой истории.</p></div>
+ <div><div class="row"><h3 style="margin:0">Память истории</h3><div class="sp"></div><span class="note">${st.mem.length}/${L.mem}</span></div>
+ <div class="kv" style="margin:10px 0"><h3>Краткое содержание</h3><p id="sumTx">${esc(st.summary||'Появится после нескольких сообщений.')}</p></div>
+ <div>${st.mem.map(m=>`<div class="mem"><span class="k">${esc(MEMT[m.type]||'Факт')}</span><p>${esc(m.text)}</p><button class="btn g s" data-act="editMem" data-id="${m.id}" aria-label="Редактировать">${ic('edit',14)}</button><button class="btn g s" data-act="delMem" data-id="${m.id}" aria-label="Удалить">${ic('trash',14)}</button></div>`).join('')||'<p class="note">Пока пусто.</p>'}</div>
+ <div class="row" style="margin-top:10px"><button class="btn s" data-act="addMem">${ic('plus',14)}Добавить</button><button class="btn s" data-act="memNow" ${AI?'':'disabled'}>${ic('brain',14)}Обновить</button><button class="btn s g d" data-act="memReset">Сбросить</button></div></div>
+ <div><h3>Персонаж и образ</h3><div class="li" style="cursor:pointer;padding:10px" data-act="openChar" data-id="${c.id}">${av(c,'a36')}<div class="t"><b>${esc(c.name)}</b><small>${esc(c.tagline)}</small></div></div>
+ <div class="li" style="padding:10px;margin-top:8px;${per(st.personaId)?'cursor:pointer':''}" ${per(st.personaId)?`data-act="editPersona" data-id="${st.personaId}"`:''}>${av(pu,'a36')}<div class="t"><b>${esc(pu.name)}</b><small>${st.personaId==='none'?'Без образа':st.personaId==='main'?'Основной профиль':'Ваш образ'}</small></div></div></div>
+ <div><h3>Сюжет</h3>${st.place?`<p class="note">Место: ${esc(st.place)}</p>`:''}${st.mood?`<p class="note">Атмосфера: ${esc(st.mood)}</p>`:''}${uni(st.universeId)?`<p class="note">Вселенная: ${esc(uni(st.universeId).name)}</p>`:''}<button class="btn s" data-act="editStory" style="margin-top:6px">${ic('edit',14)}Настройки истории</button></div>`}
+function scrollChat(){const m=$('#msgs');if(m)m.scrollTop=m.scrollHeight}
+function refreshMsgs(st){const c=ch(st.charId),pu=st.personaId==='main'?S.user:per(st.personaId)||{name:userName(st),hue:220};const lastA=[...st.msgs].reverse().find(m=>m.role==='a');const box=$('#msgs');if(box){box.innerHTML=st.msgs.map(m=>msgHtml(m,c,pu,m===lastA)).join('');scrollChat()}}
+async function generate(mode,text){const st=sto(S.cur);if(!st||busy)return;
+ if(!AI)return toast('ИИ не настроен на сервере: добавьте NVIDIA_API_KEY');
+ let target;
+ if(mode==='new')st.msgs.push({id:'tmp_u',role:'u',text,t:now()});
+ if(mode==='continue'){target=[...st.msgs].reverse().find(m=>m.role==='a');if(!target)return}
+ else{if(mode==='regen'){const l=st.msgs[st.msgs.length-1];if(l&&l.role==='a'&&st.msgs.length>1)st.msgs.pop()}target={id:'tmp_a',role:'a',text:'',t:now()};st.msgs.push(target)}
+ const base=mode==='continue'?target.text:'';target.typing=true;busy=new AbortController();render();let wT=null;
+ let got='',err='',ok=false;
+ try{
+  const r=await api(`stories/${st.id}/reply`,{method:'POST',body:{mode,text,len:S.gen.len||'medium'},signal:busy.signal,raw:true});
+  if(!r.ok){let j={};try{j=await r.json()}catch(e){}throw new Error(j.error||('Ошибка '+r.status))}
+  const um=r.headers.get('X-User-Msg'),am=r.headers.get('X-AI-Msg'),turns=+r.headers.get('X-Turns')||0,every=+r.headers.get('X-Mem-Every')||2,dly=+r.headers.get('X-Delay')||0;
+  if(dly>0&&mode!=='continue'){target.wait=now()+dly*1000;const e0=$('[data-mid="tmp_a"]');if(e0)e0.outerHTML=msgHtml(target,ch(st.charId),{},false);wT=setInterval(()=>{const b=$(`[data-mid="${target.id}"] .wcd`)||$('[data-mid="tmp_a"] .wcd');if(b)b.textContent=Math.max(1,Math.ceil((target.wait-now())/1000))+' с'},250)}
+  const u=st.msgs.find(m=>m.id==='tmp_u');if(u&&um){u.id=um;const e=$('[data-mid="tmp_u"]');if(e)e.dataset.mid=um}
+  if(mode!=='continue'&&am){target.id=am;const e=$('[data-mid="tmp_a"]');if(e)e.dataset.mid=am}
+  const rd=r.body.getReader(),dec=new TextDecoder();
+  for(;;){const {value,done}=await rd.read();if(done)break;if(target.wait&&value.every(b=>b===1))continue;if(target.wait){delete target.wait;clearInterval(wT);const ew=$(`[data-mid="${target.id}"] .tx`);if(ew){ew.className='tx typing'}}got+=dec.decode(value,{stream:true}).replace(/\u0001/g,'');const k=got.indexOf('\u0000ERR:');const shown=k>=0?got.slice(0,k):got;if(k>=0)err=got.slice(k+5);
+   target.text=base+(mode==='continue'&&shown?' ':'')+shown;const el=$(`[data-mid="${target.id}"] .tx`);if(el){el.innerHTML=fmt(target.text);scrollChat()}}
+  clearInterval(wT);delete target.wait;target.text=target.text.trim();st.turns=turns;ok=!!target.text&&!err;
+  if(ok&&mode!=='continue'||ok)ME.usage.used=(ME.usage.used||0)+1;
+  if(err)toast(err);
+  if(ok&&turns%every===0)updateMemory(st,true);
+ }catch(e){if(e.name==='AbortError')toast('Генерация остановлена');else apiErr(e)}
+ clearInterval(wT);delete target.wait;
+ if(!target.text.trim()&&mode!=='continue')st.msgs=st.msgs.filter(m=>m!==target);
+ delete target.typing;busy=null;st.updated=now();if(route()==='chat')render();
+ if(!ok||st.msgs.some(m=>String(m.id).startsWith('tmp_')))setTimeout(()=>loadStory(st.id).then(()=>{if(route()==='chat'&&S.cur===st.id&&!busy)render()}).catch(()=>{}),900)}
+async function updateMemory(st,quiet){try{const r=await api(`stories/${st.id}/memory/refresh`,{method:'POST'});st.mem=r.mem;st.summary=r.summary;st.rel=r.rel;if(route()==='chat'&&S.cur===st.id)refreshSide();if(!quiet)toast('Память обновлена')}catch(e){if(!quiet)apiErr(e)}}
+
+/* ---------- СОЗДАНИЕ ПЕРСОНАЖА ---------- */
+const CF=[['name','Имя','in'],['age','Возраст','num'],['gender','Пол','in'],['pronouns','Местоимения','in'],['tagline','Короткое описание для карточки','in'],['looks','Внешность','ta'],['personality','Характер и личность','ta'],['bio','Биография и предыстория','ta'],['interests','Интересы и привычки','ta'],['speech','Стиль речи и манера общения','ta'],['behavior','Поведенческие особенности','ta'],['relations','Отношение к другим персонажам','ta'],['greeting','Первое сообщение','ta'],['scenario','Сценарий взаимодействия','ta'],['examples','Примеры диалогов','ta']];
+let D=null,ctab='manual',fromWiz=false,aiBusy=false;
+const blankChar=()=>({id:null,name:'',age:'',gender:'',pronouns:'',tagline:'',looks:'',personality:'',bio:'',interests:'',speech:'',behavior:'',relations:'',greeting:'',scenario:'',examples:'',genres:[],tags:[],rating:'13+',universeId:'',img:'',gallery:[],hue:Math.round(Math.random()*360),public:true});
+function vCreate(){if(!canCreate())return`<div class="empty"><h2>Создание персонажей пока закрыто</h2><p>Сейчас каталог наполняет команда платформы. Скоро вы сможете предлагать своих персонажей — они будут проходить модерацию.</p><a class="btn p" href="#discover">В каталог</a></div>`;if(!D)D=blankChar();
+ return`<div class="row" style="margin-bottom:6px"><h1>${D.id?'Редактирование персонажа':ADMIN?'Создание персонажа':'Предложить персонажа'}</h1></div><p class="sub">${ADMIN?'Заполните анкету вручную или опишите идею — AI Creator соберёт полного персонажа, а вы допишете детали.':'После отправки персонаж попадёт на модерацию. Когда его одобрят, он появится в каталоге для всех.'}</p>
+ <div class="tabs"><button class="${ctab==='manual'?'on':''}" data-act="ctab" data-t="manual">Manual Creator</button><button class="${ctab==='ai'?'on':''}" data-act="ctab" data-t="ai">${'AI Creator'}</button></div>
+ ${ctab==='ai'?`<div class="panel" style="margin-bottom:18px"><div class="f"><label for="aiIdea">Опишите идею персонажа обычным текстом</label><textarea class="i" id="aiIdea" placeholder="Например: усталый капитан пиратского дирижабля, который скрывает, что он — потерянный принц. Саркастичный, но заботится о команде.">${esc(D._idea||'')}</textarea></div><div class="row"><button class="btn p" data-act="aiCreate" ${AI&&!aiBusy?'':'disabled'}>${ic('spark')}${aiBusy?'Создаю…':'Сгенерировать персонажа'}</button>${AI?'':'<span class="note">ИИ недоступен в этом просмотре</span>'}</div><p class="note" style="margin-top:8px">После генерации можно править любое поле и перегенерировать отдельные характеристики кнопкой ↻.</p></div>`:''}
+ <form id="cf" onsubmit="return false"><fieldset><legend>Образ</legend><div class="row" style="align-items:flex-start;gap:18px;margin-bottom:14px"><div id="cImg">${av(D,'a96')}</div><div><div class="row"><label class="btn s">${ic('plus',14)}Аватар<input type="file" accept="image/*" data-img="avatar" hidden></label><label class="btn s">${ic('plus',14)}Доп. изображения<input type="file" accept="image/*" data-img="gallery" hidden></label>${D.img?'<button type="button" class="btn s g" data-act="rmAv">Убрать аватар</button>':''}</div><div class="gal" id="cGal" style="margin-top:8px">${D.gallery.map((g,i)=>`<img src="${esc(g)}" alt="" data-act="rmGal" data-i="${i}" title="Нажмите, чтобы удалить">`).join('')}</div><p class="note">До 3 доп. изображений. Хранятся сжатыми.</p></div></div>
+ <div class="fg">${CF.slice(0,5).map(fld).join('')}</div></fieldset>
+ <fieldset><legend>Личность и история</legend>${CF.slice(5,12).map(fld).join('')}</fieldset>
+ <fieldset><legend>Взаимодействие</legend>${CF.slice(12).map(fld).join('')}</fieldset>
+ <fieldset><legend>Публикация</legend><div class="f"><label>Жанры</label><div class="chips" id="cgen">${Object.keys(GEN).map(g=>`<button type="button" class="chip ${D.genres.includes(g)?'on':''}" data-act="tglChip" data-g="${esc(g)}">${esc(GEN[g])}</button>`).join('')}</div></div>
+ <div class="fg"><div class="f"><label for="c_tags">Теги через запятую</label><input class="i" id="c_tags" name="tags" value="${esc(D.tags.join(', '))}"></div><div class="f"><label for="c_rating">Возрастной рейтинг</label><select class="i" id="c_rating" name="rating">${RATINGS.map(r=>`<option ${D.rating===r?'selected':''}>${r}</option>`).join('')}</select></div>
+ <div class="f"><label for="c_uni">Вселенная</label><select class="i" id="c_uni" name="universeId"><option value="">Без вселенной</option>${S.universes.filter(u=>ADMIN||u.public).map(u=>`<option value="${u.id}" ${D.universeId===u.id?'selected':''}>${esc(u.name)}</option>`).join('')}</select></div></div>
+ <label class="sw" ${ADMIN?'':'hidden'}><input type="checkbox" name="public" ${D.public?'checked':''}>Показывать в каталоге всем</label>
+ <p class="note">Романтика и рейтинг 16+ доступны только для персонажей от 18 лет. Публичные персонажи проходят автоматическую модерацию.</p></fieldset></form>
+ <div class="row">${ADMIN?`<button class="btn p" data-act="saveChar" data-mode="pub">${ic('spark')}${D.id?'Сохранить':'Опубликовать'}</button><button class="btn" data-act="saveChar" data-mode="draft">Сохранить черновик</button>`:`<button class="btn p" data-act="saveChar" data-mode="pub">${ic('send')}Отправить на модерацию</button>`}<button class="btn g" data-act="cancelChar">Отмена</button></div>`}
+const fld=([k,l,t])=>`<div class="f"><label for="c_${k}">${l}${AI&&k!=='age'?`<button type="button" class="btn g s" style="min-height:26px;padding:0 6px" data-act="regenField" data-k="${k}" title="Перегенерировать поле">↻</button>`:''}</label>${t==='ta'?`<textarea class="i" id="c_${k}" name="${k}">${esc(D[k])}</textarea>`:`<input class="i" id="c_${k}" name="${k}" ${t==='num'?'type="number" min="1" max="10000"':''} value="${esc(D[k])}">`}</div>`;
+function syncD(){const f=$('#cf');if(!f)return;CF.forEach(([k])=>D[k]=f.elements[k].value);D.age=D.age===''?'':+D.age;D.tags=f.elements.tags.value.split(',').map(s=>s.trim()).filter(Boolean).slice(0,12);D.rating=f.elements.rating.value;D.universeId=f.elements.universeId.value;D.public=f.elements.public.checked;D.genres=$$('#cgen .chip.on').map(b=>b.dataset.g);const i=$('#aiIdea');if(i)D._idea=i.value}
+function modCheck(texts){const bl=String(CFG.blocked||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean);const all=texts.join(' ').toLowerCase();return bl.find(w=>all.includes(w))}
+async function putChar(c){const {chats,likes,created,reviews,_idea,...body}=c;const r=await api('chars/'+c.id,{method:'PUT',body});const i=S.chars.findIndex(x=>x.id===c.id);if(i<0)S.chars.unshift(r.char);else S.chars[i]=r.char;return r.char}
+async function dropChar(id){await api('chars/'+id,{method:'DELETE'});S.chars=S.chars.filter(c=>c.id!==id)}
+async function putUni(u){const {chars,...body}=u;const r=await api('unis/'+u.id,{method:'PUT',body});const i=S.universes.findIndex(x=>x.id===u.id);if(i<0)S.universes.unshift(r.uni);else S.universes[i]=r.uni;return r.uni}
+async function dropUni(id){await api('unis/'+id,{method:'DELETE'});S.universes=S.universes.filter(u=>u.id!==id)}
+let cfgT;function putCfg(now_){setGen();clearTimeout(cfgT);cfgT=setTimeout(()=>api('config',{method:'PUT',body:CFG}).then(r=>{CFG={...CFG,...r.cfg};setGen()}).catch(apiErr),now_?0:700)}
+const dbFail=apiErr;
+async function saveChar(mode){syncD();
+ if(!D.name.trim())return toast('Укажите имя персонажа');
+ if(!D.age||D.age<1)return toast('Укажите возраст');
+ if((D.genres.some(g=>ROM.has(g))||D.rating==='16+')&&D.age<18)return toast('Романтика и рейтинг 16+ доступны только для персонажей от 18 лет');
+ if(D.genres.some(g=>ROM.has(g))&&D.rating==='Все возрасты')D.rating='16+';
+ if(!D.genres.length)return toast('Выберите хотя бы один жанр');
+ const draft=mode==='draft';const data={...D};delete data._idea;delete data.reviews;
+ if(CFG.autoMod&&!draft){const w=modCheck(CF.map(([k])=>D[k]));if(w)return toast(`Отклонено автомодерацией: запрещённое слово «${w}»`)}
+ if(!ADMIN){return toast('Создавать персонажей может только администратор');
+  if(!DB||!ME||!CFG.allowSubs)return toast('Приём персонажей от пользователей пока закрыт');
+  const it={sid:uid(),status:'pending',t:now(),nick:S.user.nick,char:{...data,id:null,public:true}};
+  if(MYSUBS.filter(x=>x.status==='pending').length>=5)return toast('Не больше 5 персонажей на модерации одновременно');
+  try{await DB.doc('subs/'+ME).set({items:[...MYSUBS,it].slice(-20)})}catch(e){return dbFail(e)}
+  MYSUBS=[...MYSUBS,it];D=null;notify('moderation',`«${it.char.name}» отправлен на модерацию.`);toast('Отправлено на модерацию');fromWiz=false;go('my-characters');return}
+ const old=D.id&&ch(D.id);
+ let c={...(old||{creatorId:'official',status:'ok'}),...data,id:old?old.id:uid(),draft};
+ const sb=$('[data-act=saveChar]');if(sb)sb.disabled=true;
+ try{c=await putChar(c)}catch(e){if(sb)sb.disabled=false;return apiErr(e)}
+ if(!draft&&c.public&&!old)notify('publish',`Персонаж «${c.name}» опубликован в каталоге.`);
+ toast(draft?'Черновик сохранён':'Персонаж сохранён');D=null;
+ if(fromWiz){fromWiz=false;if(!draft){W=W||newW();W.charId=c.id;W.step=2}go('new-story')}else{go('my-characters');setTimeout(()=>openChar(c.id),50)}}
+async function aiCreate(){syncD();const idea=(D._idea||'').trim();if(!idea)return toast('Опишите идею персонажа');aiBusy=true;render();
+ try{const r=(await api('ai/character',{method:'POST',body:{idea}})).char;CF.forEach(([k])=>{if(r[k]!=null)D[k]=k==='age'?parseInt(r[k])||'':String(r[k])});
+  if(Array.isArray(r.genres))D.genres=r.genres.filter(g=>GEN[g]);if(Array.isArray(r.tags))D.tags=r.tags.map(String).slice(0,8);if(RATINGS.includes(r.rating))D.rating=r.rating;
+  if(D.genres.some(g=>ROM.has(g))&&D.age<18)D.age=18;ctab='manual';toast('Персонаж создан — проверьте и отредактируйте')}catch(e){aiErr(e)}
+ aiBusy=false;render()}
+async function regenField(k,btn){syncD();const l=CF.find(x=>x[0]===k)[1];btn.disabled=true;btn.textContent='…';
+ try{const r=await api('ai/field',{method:'POST',body:{key:k,label:l,char:D}});const el=$('#c_'+k);if(el){el.value=r.text.trim();D[k]=el.value}}catch(e){aiErr(e)}
+ btn.disabled=false;btn.textContent='↻'}
+
+/* ---------- МОИ ПЕРСОНАЖИ ---------- */
+function vMyChars(){
+ if(ADMIN){const l=S.chars;const gens=CFG.genres;
+  return`<div class="row rv" style="margin-bottom:18px"><div><h1>Каталог персонажей</h1><p class="sub" style="margin:0">${l.length} персонажей · публикуете только вы${CFG.allowSubs?' · пользователи могут предлагать своих':''}</p></div><div class="sp"></div><button class="btn" data-act="newChar" data-ai="1">${ic('spark')}AI Creator</button><button class="btn p" data-act="newChar">${ic('plus')}Создать</button></div>
+  <div class="kpis rv">${gens.map(g=>{const n=l.filter(c=>c.genres.includes(g.id)).length;return`<div class="kpi"><small>${esc(g.name)}</small><b>${n}</b><div class="meter" style="margin:6px 0 0"><div class="bar"><i style="width:${Math.min(100,n/5*100)}%"></i></div></div></div>`}).join('')}</div>
+  ${ALLSUBS.some(x=>x.status==='pending')?`<div class="panel rv" style="margin-bottom:16px;display:flex;gap:12px;align-items:center">${ic('shield')}<b style="flex:1;font-weight:500">Заявок на модерации: ${ALLSUBS.filter(x=>x.status==='pending').length}</b><button class="btn s p" data-act="toQueue">Открыть</button></div>`:''}
+  ${l.length?gens.map(g=>{const gl=l.filter(c=>c.genres.includes(g.id));return gl.length?`<div class="sec rv"><h2>${esc(g.name)}</h2><small>${gl.length}</small></div><div class="grid">${gl.map(card).join('')}</div>`:''}).join(''):`<div class="empty rv"><h2>Каталог пуст</h2><p>Создайте первых персонажей — по несколько на каждый жанр.</p><button class="btn p" data-act="newChar" data-ai="1">${ic('spark')}AI Creator</button></div>`}`}
+ const st={pending:'На модерации',approved:'Одобрен',rejected:'Отклонён'};
+ return`<div class="row rv" style="margin-bottom:18px"><div><h1>Мои заявки</h1><p class="sub" style="margin:0">Персонажи, которые вы предложили в каталог.</p></div><div class="sp"></div>${canCreate()?`<button class="btn p" data-act="newChar" data-ai="1">${ic('plus')}Предложить персонажа</button>`:''}</div>
+ ${true?'<div class="empty rv"><h2>Скоро</h2><p>Сейчас персонажей создаёт команда платформы. Позже здесь можно будет предложить своего — после модерации его увидят все.</p><a class="btn p" href="#discover">Смотреть каталог</a></div>':!CFG.allowSubs&&!MYSUBS.length?`<div class="empty rv"><h2>Скоро</h2><p>Сейчас персонажей создаёт команда платформы. Когда приём откроется, здесь можно будет предложить своего — после модерации его увидят все.</p><a class="btn p" href="#discover">Смотреть каталог</a></div>`:
+ `<div class="list">${MYSUBS.slice().reverse().map(x=>`<div class="li rv">${av(x.char,'a44')}<div class="t"><b>${esc(x.char.name)}</b><small>${esc(st[x.status]||x.status)} · ${ago(x.t)}${x.reason?' · '+esc(x.reason):''}</small></div>${x.status==='pending'?`<button class="btn s g d" data-act="withdraw" data-sid="${esc(x.sid)}">Отозвать</button>`:x.status==='approved'&&x.charId?`<button class="btn s" data-act="openChar" data-id="${esc(x.charId)}">Открыть</button>`:''}</div>`).join('')||'<div class="empty">Заявок пока нет.</div>'}</div>`}`}
+
+/* ---------- ОБРАЗЫ (USER PERSONA) ---------- */
+const PF=[['Основная информация',[['name','Имя или псевдоним'],['gender','Пол'],['pronouns','Местоимения'],['age','Возраст в истории'],['short','Краткое описание',1]]],['Внешность',[['hair','Цвет и длина волос'],['eyes','Цвет глаз'],['features','Особенности внешности',1],['clothes','Стиль одежды'],['height','Рост (необязательно)'],['extra','Дополнительные детали',1]]],['Характер',[['traits','Черты личности',1],['temper','Темперамент'],['behavior','Поведение',1],['interests','Интересы'],['habits','Привычки'],['prefs','Предпочтения'],['manner','Манера общения',1]]],['Дополнительно',[['bio','Биография',1],['backstory','Предыстория',1],['occupation','Род занятий'],['hobbies','Любимые занятия'],['other','Другие особенности',1]]]];
+const PF_LABELS=Object.fromEntries(PF.flatMap(g=>g[1].map(f=>[f[0],f[1]])));
+let P=null;
+function vPersonas(){return`<div class="row" style="margin-bottom:18px"><div><h1>Мои образы</h1><p class="sub" style="margin:0">От лица этих образов вы участвуете в историях. Персонаж увидит выбранный образ.</p></div><div class="sp"></div><button class="btn p" data-act="newPersona">${ic('plus')}Новый образ</button></div>
+ ${S.personas.length?`<div class="grid">${S.personas.map(p=>`<article class="cc" data-act="editPersona" data-id="${p.id}" tabindex="0"><div class="cv">${av(p,'')}</div><div class="bd"><b>${esc(p.name)}</b><p>${esc(p.short||p.traits||'')}</p><div class="meta"><span>${S.stories.filter(s=>s.personaId===p.id).length} историй</span></div></div></article>`).join('')}</div>`:`<div class="empty"><h2>Образов пока нет</h2><p>Создайте героя, за которого будете играть: внешность, характер, биография.</p><button class="btn p" data-act="newPersona">${ic('plus')}Создать образ</button></div>`}`}
+function personaModal(id){P=id?{...per(id)}:{id:null,name:'',hue:Math.round(Math.random()*360),img:''};
+ modal(`<h2>${id?'Редактирование образа':'Новый образ'}</h2><p class="sub" style="margin-top:6px">Каждый образ хранится отдельно, со своей фотографией и характеристиками.</p>
+ <div class="row" style="margin-bottom:16px"><span id="pImg">${av(P,'a96')}</span><label class="btn s">${ic('plus',14)}Фото или аватар<input type="file" accept="image/*" data-img="persona" hidden></label></div>
+ <form id="pf" onsubmit="return false">${PF.map(([g,fs])=>`<fieldset><legend>${g}</legend><div class="fg">${fs.map(([k,l,ta])=>`<div class="f" ${ta?'style="grid-column:1/-1"':''}><label for="p_${k}">${l}</label>${ta?`<textarea class="i" id="p_${k}" name="${k}">${esc(P[k]||'')}</textarea>`:`<input class="i" id="p_${k}" name="${k}" value="${esc(P[k]||'')}">`}</div>`).join('')}</div></fieldset>`).join('')}</form>
+ <div class="row"><button class="btn p" data-act="savePersona">Сохранить образ</button>${id?`<button class="btn d" data-act="delPersona" data-id="${id}">${ic('trash')}Удалить</button>`:''}<button class="btn g" data-act="close">Отмена</button></div>`,true)}
+async function savePersona(){const f=$('#pf');PF.forEach(g=>g[1].forEach(([k])=>P[k]=f.elements[k].value.trim()));if(!P.name)return toast('Укажите имя образа');
+ const id=P.id||uid();try{const r=await api('personas/'+id,{method:'PUT',body:{...P,id}});const i=S.personas.findIndex(x=>x.id===id);if(i<0)S.personas.push(r.persona);else S.personas[i]=r.persona}catch(e){return apiErr(e)}
+ closeModal();toast('Образ сохранён');
+ if(fromWiz&&W){fromWiz=false;W.personaId=id;W.step=3;go('new-story')}else render()}
+
+/* ---------- ВСЕЛЕННЫЕ ---------- */
+const UF=[['name','Название'],['desc','Описание',1],['history','История мира',1],['rules','Правила мира',1],['locations','Локации',1],['events','Исторические события',1],['orgs','Организации',1],['culture','Культура',1],['lore','Лор',1],['links','Связи между персонажами',1]];
+let U=null;
+function vUniverses(){const mine=ADMIN?S.universes:[],pub=ADMIN?[]:S.universes.filter(u=>u.public&&u.status!=='hidden');
+ return`<div class="row" style="margin-bottom:18px"><div><h1>Вселенные</h1><p class="sub" style="margin:0">Миры со своими правилами и лором. ИИ соблюдает их в историях.</p></div><div class="sp"></div>${ADMIN?`<button class="btn p" data-act="newUni">${ic('plus')}Создать вселенную</button>`:''}</div>
+ ${ADMIN?(mine.length?`<div class="grid">${mine.map(ucard).join('')}</div>`:`<div class="empty rv" style="padding:28px"><p>Миров пока нет.</p><button class="btn" data-act="newUni">${ic('plus')}Создать</button></div>`):(pub.length?`<div class="grid">${pub.map(ucard).join('')}</div>`:'<div class="empty rv">Вселенные скоро появятся.</div>')}`}
+function openUni(id){const u=uni(id);if(!u)return;const mine=ADMIN,fav=S.favs.universes.includes(id);
+ modal(`<div class="row" style="margin-bottom:8px"><span class="tag">${u.public?'Публичная':'Приватная'}</span></div><h1>${esc(u.name)}</h1><p class="sub" style="margin-bottom:12px">автор <a href="#" data-act="openCreator" data-id="${u.creatorId}">@${esc(creator(u.creatorId).nick)}</a></p>
+ <div class="row" style="margin-bottom:18px"><button class="btn" data-act="favUni" data-id="${id}">${ic('bookmark')}${fav?'В избранном':'В избранное'}</button>${mine?`<button class="btn" data-act="editUni" data-id="${id}">${ic('edit')}Редактировать</button><button class="btn d" data-act="delUni" data-id="${id}">${ic('trash')}</button>`:`<button class="btn g" data-act="report" data-kind="universe" data-id="${id}">${ic('flag')}Пожаловаться</button>`}</div>
+ ${UF.slice(1).map(([k,l])=>u[k]?`<div class="kv"><h3>${l}</h3><p>${esc(u[k])}</p></div>`:'').join('')}
+ <h3>Персонажи мира</h3><div class="grid">${uniChars(u).filter(visible).map(card).join('')||'<p class="note">Пока нет персонажей.</p>'}</div>`,true)}
+function uniModal(id){U=id?{...uni(id),chars:uniChars(uni(id)).map(c=>c.id)}:{id:null,hue:Math.round(Math.random()*360),public:true,chars:[],img:''};const mine=S.chars;
+ modal(`<h2>${id?'Редактирование вселенной':'Новая вселенная'}</h2><div class="row" style="margin:14px 0"><label class="btn s">${ic('plus',14)}Обложка<input type="file" accept="image/*" data-img="uni" hidden></label><span id="uImg" class="note">${U.img?'Обложка загружена':'Без обложки — будет сгенерированный пейзаж'}</span>${AI?`<button class="btn s" data-act="aiUni">${ic('spark',14)}Дописать лор с ИИ</button>`:''}</div>
+ <form id="uf" onsubmit="return false"><div class="fg">${UF.map(([k,l,ta])=>`<div class="f" ${ta?'style="grid-column:1/-1"':''}><label for="u_${k}">${l}</label>${ta?`<textarea class="i" id="u_${k}" name="${k}">${esc(U[k]||'')}</textarea>`:`<input class="i" id="u_${k}" name="${k}" value="${esc(U[k]||'')}">`}</div>`).join('')}</div>
+ <div class="f"><label>Персонажи в этом мире</label><div class="chips" id="uch">${mine.map(c=>`<button type="button" class="chip ${U.chars.includes(c.id)?'on':''}" data-act="tglChip" data-g="${c.id}">${esc(c.name)}</button>`).join('')||'<span class="note">Сначала создайте персонажа.</span>'}</div></div>
+ <label class="sw"><input type="checkbox" name="public" ${U.public?'checked':''}>Публичная вселенная</label></form>
+ <div class="row" style="margin-top:16px"><button class="btn p" data-act="saveUni">Сохранить</button><button class="btn g" data-act="close">Отмена</button></div>`,true)}
+function syncU(){const f=$('#uf');UF.forEach(([k])=>U[k]=f.elements[k].value.trim());U.public=f.elements.public.checked;const ids=$$('#uch .chip.on').map(b=>b.dataset.g);U.chars=ids}
+async function saveUni(){syncU();if(!U.name)return toast('Укажите название');if(U.public&&CFG.autoMod){const w=modCheck(UF.map(([k])=>U[k]||''));if(w)return toast(`Отклонено автомодерацией: «${w}»`)}
+ const old=U.id&&uni(U.id);const sel=U.chars;const u={...(old||{creatorId:'official',likes:0,created:now()}),...U,id:old?old.id:uid()};delete u.chars;
+ try{await putUni(u);for(const c of S.chars){if(sel.includes(c.id)&&c.universeId!==u.id)await putChar({...c,universeId:u.id});else if(!sel.includes(c.id)&&c.universeId===u.id)await putChar({...c,universeId:''})}}catch(e){return dbFail(e)}
+ if(u.public&&!old)notify('publish',`Вселенная «${u.name}» опубликована.`);closeModal();toast('Вселенная сохранена');render()}
+async function aiUni(btn){syncU();if(!U.name&&!U.desc)return toast('Укажите хотя бы название или описание');btn.disabled=true;btn.textContent='Пишу лор…';
+ try{const r=(await api('ai/universe',{method:'POST',body:{uni:U}})).uni;
+  UF.forEach(([k])=>{if(!U[k]&&r[k]){U[k]=String(r[k]);const el=$('#u_'+k);if(el)el.value=U[k]}});toast('Лор дописан')}catch(e){aiErr(e)}
+ btn.disabled=false;btn.innerHTML=ic('spark',14)+'Дописать лор с ИИ'}
+
+/* ---------- ИЗБРАННОЕ, ПРОФИЛЬ, АВТОР, УВЕДОМЛЕНИЯ ---------- */
+function vFavs(){const cs=S.favs.chars.map(ch).filter(c=>c&&visible(c)),us=S.favs.universes.map(uni).filter(Boolean),cr=S.favs.creators.map(creator),ss=S.favs.stories.map(sto).filter(Boolean);
+ return`<h1>Избранное</h1><p class="sub">Сохранённые персонажи, вселенные, истории и авторы.</p>
+ <div class="sec"><h2>Персонажи</h2><small>${cs.length}</small></div>${cs.length?`<div class="grid">${cs.map(card).join('')}</div>`:'<p class="note">Нажмите «В избранное» в профиле персонажа.</p>'}
+ <div class="sec"><h2>Вселенные</h2><small>${us.length}</small></div>${us.length?`<div class="grid">${us.map(ucard).join('')}</div>`:'<p class="note">Пока пусто.</p>'}
+ <div class="sec"><h2>Истории</h2><small>${ss.length}</small></div>${ss.length?`<div class="grid">${ss.map(storyCard).join('')}</div>`:'<p class="note">Отмечайте истории в их настройках.</p>'}
+ <div class="sec"><h2>Авторы</h2><small>${cr.length}</small></div>${cr.length?`<div class="grid">${cr.map(c=>`<div class="li" style="cursor:pointer" data-act="openCreator" data-id="${c.id}">${av(c,'a44')}<div class="t"><b>${esc(c.name)}</b><small>@${esc(c.nick)}</small></div></div>`).join('')}</div>`:'<p class="note">Подпишитесь на авторов в их профиле.</p>'}`}
+function vProfile(){const u=S.user,my=ADMIN?S.chars:S.chars.filter(c=>MYSUBS.some(x=>x.charId===c.id)),mu=ADMIN?S.universes:[],msgs=S.stories.reduce((a,s)=>a+s.msgs.filter(m=>m.role==='u').length,0);
+ return`<div class="panel" style="display:flex;gap:20px;align-items:center;flex-wrap:wrap;background:radial-gradient(90% 140% at 100% 0,rgba(255,255,255,.12),transparent 60%),var(--card)">${av(u,'a96')}<div style="flex:1"><h1>${esc(u.name)}</h1><p class="sub" style="margin:0">@${esc(u.nick)} · с ${new Date(u.joined).toLocaleDateString('ru-RU')} · тариф ${u.plan}</p>${u.bio?`<p style="margin:8px 0 0">${esc(u.bio)}</p>`:''}</div><button class="btn" data-act="editProfile">${ic('edit')}Редактировать</button></div>
+ <div class="kpis" style="margin-top:16px">${[['Персонажей',my.length],['Вселенных',mu.length],['Историй',S.stories.length],['Ваших сообщений',msgs],['Лайков на работах',my.reduce((a,c)=>a+likes(c),0)],['Чатов с вашими персонажами',my.reduce((a,c)=>a+chats(c),0)],['Подписок',S.favs.creators.length],['В избранном',S.favs.chars.length+S.favs.universes.length]].map(([l,v])=>`<div class="kpi"><small>${l}</small><b>${num(v)}</b></div>`).join('')}</div>
+ <div class="row"><a class="btn" href="#personas">${ic('mask')}Мои образы (${S.personas.length})</a><a class="btn" href="#favorites">${ic('bookmark')}Избранное</a><a class="btn" href="#my-characters">${ic('user')}${ADMIN?'Каталог':'Мои заявки'}</a></div>
+ <div class="sec"><h2>Публикации</h2></div>${my.filter(c=>c.public&&!c.draft).length?`<div class="grid">${my.filter(c=>c.public&&!c.draft).map(card).join('')}</div>`:'<p class="note">Опубликованных персонажей пока нет.</p>'}
+ ${mu.length?`<div class="sec"><h2>Вселенные</h2></div><div class="grid">${mu.map(ucard).join('')}</div>`:''}
+ <div class="sec"><h2>Подписки</h2></div>${S.favs.creators.length?`<div class="grid">${S.favs.creators.map(creator).map(c=>`<div class="li" style="cursor:pointer" data-act="openCreator" data-id="${c.id}">${av(c,'a44')}<div class="t"><b>${esc(c.name)}</b><small>@${esc(c.nick)}</small></div></div>`).join('')}</div>`:'<p class="note">Вы пока ни на кого не подписаны.</p>'}`}
+function openCreator(id){if(id==='me')id='official';const c=creator(id),f=S.favs.creators.includes(id),cs=S.chars.filter(x=>x.creatorId===id&&visible(x)),us=S.universes.filter(u=>u.creatorId===id&&u.public);
+ modal(`<div class="row" style="gap:16px">${av(c,'a96')}<div style="flex:1"><h1>${esc(c.name)}</h1><p class="sub" style="margin:0">@${esc(c.nick)} · ${num(c.followers+(f?1:0))} подписчиков</p><p style="margin:6px 0 0">${esc(c.bio)}</p></div><button class="btn ${f?'':'p'}" data-act="follow" data-id="${id}">${f?'Вы подписаны':'Подписаться'}</button></div>
+ <div class="kpis" style="margin-top:16px">${[['Персонажей',cs.length],['Вселенных',us.length],['Лайков',cs.reduce((a,x)=>a+likes(x),0)],['Чатов',cs.reduce((a,x)=>a+chats(x),0)]].map(([l,v])=>`<div class="kpi"><small>${l}</small><b>${num(v)}</b></div>`).join('')}</div>
+ <h3>Персонажи</h3><div class="grid">${cs.map(card).join('')}</div>${us.length?`<h3 style="margin-top:16px">Вселенные</h3><div class="grid">${us.map(ucard).join('')}</div>`:''}`,true)}
+function vNotifs(){return`<div class="row" style="margin-bottom:18px"><h1>Уведомления</h1><div class="sp"></div><button class="btn s" data-act="readAll">Прочитать все</button></div>
+ <div class="list">${S.notifs.map(n=>`<div class="li" style="${n.read?'opacity:.6':''}"><div class="a44" style="display:grid;place-items:center;border-radius:12px;background:var(--bg2)">${ic({follow:'user',like:'heart',comment:'chat',reply:'chat',publish:'spark',system:'info',moderation:'shield'}[n.type]||'bell')}</div><div class="t"><b style="font-weight:600">${esc(n.text)}</b><small>${ago(n.t)}</small></div>${n.read?'':`<button class="btn s g" data-act="readN" data-id="${n.id}">Прочитано</button>`}</div>`).join('')||'<div class="empty">Уведомлений нет</div>'}</div>`}
+
+/* ---------- PREMIUM ---------- */
+function vPremium(){const L=CFG.limits||{};const sp=p=>{const x=L[p]||{};return x.delay>0||x.cps>0?`Ответ после ожидания ~${x.delay||0} с${x.cps>0?' и неспешная печать':''}`:'Мгновенные ответы на полной скорости модели'};const lim=p=>L[p]?.msgs>0?`${L[p].msgs} ответов в день`:'Без лимита сообщений';
+ const P=[['free','Free',[sp('free'),lim('free'),`Память: до ${L.free?.mem||20} записей на историю`,'Все персонажи и истории']],['premium','Premium',[sp('premium'),lim('premium'),`Расширенная память: до ${L.premium?.mem||80} записей`,'Длинные ответы']],['creator','Creator',[sp('creator'),lim('creator'),`Память до ${L.creator?.mem||150} записей`,'Инструменты автора']]];
+ return`<h1>Тарифы</h1><p class="sub">На бесплатном тарифе персонаж отвечает с паузой. На Premium и Creator — сразу и целиком. Оплата будет только в Telegram Stars.</p>
+ <div class="plans">${P.map(([id,n,f])=>`<div class="plan ${id==='premium'?'hl':''}"><h2>${n}</h2><div class="pr">${id==='free'?'0':'⭐'}<small> ${id==='free'?'бесплатно':'Telegram Stars / мес'}</small></div><ul>${f.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>${S.user.plan===id?'<button class="btn" disabled>Текущий тариф</button>':`<button class="btn" disabled>${id==='free'?'—':'Скоро в Telegram'}</button>`}</div>`).join('')}</div>`}
+
+/* ---------- НАСТРОЙКИ ---------- */
+function vPrefs(){const g=S.gen;return`<h1>Настройки</h1><p class="sub">Ответы персонажей, возрастная категория и доступ администратора.</p>
+ <fieldset><legend>Ответы персонажей</legend><div class="fg"><div class="f"><label for="g_len">Длина ответа</label><select class="i" id="g_len" data-gen="len">${[['short','Короткая'],['medium','Средняя'],['long','Длинная']].map(([v,l])=>`<option value="${v}" ${g.len===v?'selected':''}>${l}</option>`).join('')}</select></div>
+ <div class="f"><label>Модель</label><input class="i" value="${esc(ME.ai.model||'не настроена')}" disabled></div></div></fieldset>
+ <fieldset><legend>Возраст и безопасность</legend><p style="margin-top:0">Категория: <b>${S.user.age==='adult'?'18+':S.user.age==='teen'?'До 18 лет':'не указана'}</b></p>
+ <p class="note">Для пользователей до 18: скрыты романтические персонажи и шаблоны, ИИ не генерирует флирт и романтические сцены. Сменить «до 18» на «18+» может только администратор.</p>${!S.user.age?`<button class="btn" data-act="ageGate">Указать возраст</button>`:''}</fieldset>
+ <fieldset><legend>Администратор</legend>${ADMIN?`<p style="margin-top:0">Вы вошли как администратор.</p><div class="row" style="margin-bottom:12px"><a class="btn" href="#admin">${ic('shield',15)}Админ-панель</a><button class="btn g d" data-act="admLogout">Выйти из админки</button></div>`:`<div class="row" style="margin-bottom:12px"><a class="btn" href="#admin">${ic('shield',15)}Войти как администратор</a></div>`}</fieldset>
+ <fieldset><legend>Данные</legend><p class="note" style="margin-top:0">Персонажи, образы, истории и память хранятся на сервере. В браузере — только избранное, лайки и уведомления.</p><div class="row" style="margin-bottom:12px"><button class="btn d" data-act="resetAll">Очистить данные браузера</button></div></fieldset>`}
+function vHelp(){const qa=[['Как начать историю?','Нажмите «Начать историю», выберите персонажа, свой образ, настройте сюжет и подтвердите. Персонаж напишет первым.'],['Смешивается ли память разных историй?','Нет. У каждой истории своя память, краткое содержание и шкала отношений — даже с одним и тем же персонажем.'],['Как работает память?','Каждые несколько ответов ИИ выделяет важные факты: события, имена, договорённости, места. Их можно редактировать, удалять и добавлять вручную в правой панели чата.'],['Как развиваются отношения?','Шкалы дружбы, симпатии, доверия, влюблённости и близости меняются постепенно — максимум на несколько пунктов за обновление — и только по событиям истории.'],['Какие ограничения есть у романтики?','Флирт, свидания, признания и поцелуи без откровенных подробностей. Романтика доступна только с персонажами от 18 лет и только пользователям 18+.'],['Как пожаловаться на персонажа?','Откройте профиль персонажа или вселенной и нажмите «Пожаловаться». Жалоба попадёт модераторам.'],['Что такое User Persona?','Ваш образ в истории: имя, внешность, характер, биография. Персонаж видит его и обращается к вам соответственно.']];
+ return`<h1>Помощь</h1><p class="sub">Ответы на частые вопросы.</p><div class="list">${qa.map(([q,a])=>`<details class="panel"><summary style="cursor:pointer;font-weight:700">${q}</summary><p style="margin:10px 0 0;color:#d4d4dc">${a}</p></details>`).join('')}</div>`}
+
+/* ---------- АДМИНКА ---------- */
+let atab='overview',admBusy=false;
+async function loadAdmin(){if(admBusy)return;admBusy=true;try{const [st,rp]=await Promise.all([api('admin/stats'),api('admin/reports')]);STATS=st;REPS=rp.reports}catch(e){apiErr(e)}admBusy=false;if(route()==='admin')render()}
+function vAdmin(){
+ if(!ADMIN)return`<div class="panel" style="max-width:440px;margin:40px auto"><h1>Вход администратора</h1><p class="sub">Пароль задаётся в переменной ADMIN_PASSWORD на Vercel.</p>${ME.adminSetup?'':'<p class="note" style="color:var(--bad)">На сервере не задан ADMIN_PASSWORD — вход невозможен.</p>'}<form id="admF" onsubmit="return false"><div class="f"><label for="admPw">Пароль</label><input class="i" id="admPw" type="password" autocomplete="current-password"></div><button class="btn p" data-act="admLogin">Войти</button></form></div>`;
+ if(!STATS&&!admBusy)setTimeout(loadAdmin,0);
+ const T=[['overview','Обзор'],['genres','Жанры'],['characters','Персонажи'],['universes','Вселенные'],['reports','Жалобы'],['moderation','Модерация'],['limits','Лимиты'],['models','Модели'],['system','Система']];
+ const sv=STATS?.stats||{},openR=REPS.filter(r=>r.status==='open').length;let b='';
+ if(atab==='overview')b=STATS?`<div class="kpis">${[['Пользователей',sv.users],['Персонажей',sv.chars],['Историй',sv.stories],['Сообщений',sv.msgs],['Ответов ИИ сегодня',(sv.days||[]).find(d=>d.day===today())?.msgs||0],['Токенов сегодня (оценка)',num((sv.days||[]).find(d=>d.day===today())?.tokens||0)],['Открытых жалоб',openR]].map(([l,v])=>`<div class="kpi"><small>${l}</small><b>${v??0}</b></div>`).join('')}</div>${usageChart()}`:'<div class="empty">Загружаю статистику…</div>';
+ if(atab==='genres')b=`<p class="sub">Жанры каталога. «Романтический» включает ограничения: такие персонажи только 18+ и скрыты для пользователей младше 18.</p><div class="list">${CFG.genres.map(g=>{const n=S.chars.filter(c=>c.genres.includes(g.id)).length;return`<div class="li"><input class="i" style="max-width:260px" data-gname="${esc(g.id)}" value="${esc(g.name)}" aria-label="Название жанра"><label class="sw"><input type="checkbox" data-grom="${esc(g.id)}" ${g.rom?'checked':''}>Романтический</label><span class="note" style="margin-left:auto">${n} персонажей</span><button class="btn s g d" data-act="delGenre" data-id="${esc(g.id)}" ${n?'disabled title="Сначала уберите жанр у персонажей"':''}>${ic('trash',15)}</button></div>`}).join('')}</div><div class="row" style="margin-top:14px"><input class="i" id="ngName" placeholder="Новый жанр, например Хоррор" style="max-width:300px"><label class="sw"><input type="checkbox" id="ngRom">Романтический</label><button class="btn p" data-act="addGenre">${ic('plus',15)}Добавить жанр</button></div>`;
+ if(atab==='characters')b=`<div class="scroll"><table class="stack"><thead><tr><th>Персонаж</th><th>Жанры</th><th>Рейтинг</th><th class="n">Историй</th><th>Статус</th><th>Действия</th></tr></thead><tbody>${S.chars.map(c=>`<tr><td>${esc(c.name)}</td><td>${c.genres.map(g=>esc(GEN[g]||g)).join(', ')}</td><td>${esc(c.rating)}</td><td class="n">${num(chats(c))}</td><td>${c.status==='hidden'?'Скрыт':c.draft?'Черновик':c.public?'Опубликован':'Скрыт из каталога'}</td><td><div class="row"><button class="btn s" data-act="editChar" data-id="${c.id}">${ic('edit',14)}</button><button class="btn s" data-act="admHide" data-id="${c.id}">${c.status==='hidden'?'Вернуть':'Скрыть'}</button></div></td></tr>`).join('')||'<tr><td colspan="6" class="note">Персонажей пока нет</td></tr>'}</tbody></table></div>`;
+ if(atab==='universes')b=`<div class="scroll"><table class="stack"><thead><tr><th>Вселенная</th><th class="n">Персонажи</th><th>Видимость</th><th>Действия</th></tr></thead><tbody>${S.universes.map(u=>`<tr><td>${esc(u.name)}</td><td class="n">${uniChars(u).length}</td><td>${u.status==='hidden'?'Скрыта':u.public?'Публичная':'Приватная'}</td><td><button class="btn s" data-act="admHideU" data-id="${u.id}">${u.status==='hidden'?'Вернуть':'Скрыть'}</button></td></tr>`).join('')||'<tr><td colspan="4" class="note">Вселенных пока нет</td></tr>'}</tbody></table></div>`;
+ if(atab==='reports')b=REPS.length?`<div class="scroll"><table class="stack"><thead><tr><th>Объект</th><th>Причина</th><th>Когда</th><th>Статус</th><th>Действия</th></tr></thead><tbody>${REPS.map(r=>{const o=r.kind==='character'?ch(r.target):uni(r.target);return`<tr><td>${r.kind==='character'?'Персонаж':'Вселенная'}: ${esc(o?.name||'удалён')}</td><td>${esc(r.reason)}${r.text?' — '+esc(r.text):''}</td><td>${ago(r.t)}</td><td>${r.status==='open'?'Открыта':r.status==='hidden'?'Контент скрыт':'Отклонена'}</td><td>${r.status==='open'?`<div class="row"><button class="btn s d" data-act="repAct" data-rid="${esc(r.id)}" data-a="hide">Скрыть</button><button class="btn s" data-act="repAct" data-rid="${esc(r.id)}" data-a="dismiss">Отклонить</button></div>`:''}</td></tr>`}).join('')}</tbody></table></div>`:'<div class="empty">Жалоб нет</div>';
+ if(atab==='moderation')b=`<fieldset><legend>Кто создаёт персонажей</legend><p class="note" style="margin-top:0">Сейчас персонажей публикует только администратор. Приём персонажей от пользователей с модерацией включим вместе с входом через Telegram и Google.</p></fieldset><fieldset><legend>Автомодерация</legend><label class="sw"><input type="checkbox" data-adm="autoMod" ${CFG.autoMod?'checked':''}>Проверять тексты персонажей и вселенных</label><div class="f" style="margin-top:12px"><label for="adm_bl">Запрещённые слова и фразы (через запятую)</label><textarea class="i" id="adm_bl" data-adm="blocked">${esc(CFG.blocked||'')}</textarea></div></fieldset><fieldset><legend>Память</legend><div class="f"><label for="adm_me">Обновлять память каждые N ответов</label><select class="i" id="adm_me" data-adm="memEvery" style="max-width:200px">${[1,2,3,4,5].map(v=>`<option ${CFG.memEvery==v?'selected':''}>${v}</option>`).join('')}</select></div></fieldset>`;
+ if(atab==='limits')b=`<p class="sub">Настройки применяются на сервере сразу. «0 ответов» — без лимита. Задержка — сколько секунд персонаж «обдумывает» ответ. Скорость печати — символов в секунду, 0 — мгновенно (на полной скорости модели).</p><div class="scroll"><table class="stack"><thead><tr><th>Тариф</th><th class="n">Ответов в день</th><th class="n">Записей памяти</th><th class="n">Задержка, с</th><th class="n">Печать, симв/с</th></tr></thead><tbody>${['free','premium','creator'].map(p=>`<tr><td>${p}</td>${[['msgs',1],['mem',1],['delay',.5],['cps',5]].map(([f,st])=>`<td class="n"><input class="i" type="number" min="0" step="${st}" style="width:110px;min-height:36px;padding:6px 8px;text-align:right" data-lim="${p}.${f}" value="${CFG.limits?.[p]?.[f]??0}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>
+ <fieldset style="margin-top:18px"><legend>Проверить, как видит пользователь</legend><div class="row" style="margin-bottom:12px"><label for="myPlan" class="note">Мой тариф:</label><select class="i" id="myPlan" data-myplan="1" style="max-width:220px">${['free','premium','creator'].map(p=>`<option value="${p}" ${S.user.plan===p?'selected':''}>${p}</option>`).join('')}</select><span class="note">Пока оплаты нет, тариф меняется только здесь. Откройте чат и сравните скорость.</span></div></fieldset>`;
+ if(atab==='models'){const a=STATS?.ai||ME.ai;b=`<div class="kpis"><div class="kpi"><small>Ключ NVIDIA</small><b style="font-size:20px">${a.configured?'подключён':'не задан'}</b></div><div class="kpi"><small>Основная модель</small><b style="font-size:16px">${esc(a.model||'—')}</b></div><div class="kpi"><small>Резервная</small><b style="font-size:16px">${esc(a.fallback||'—')}</b></div><div class="kpi"><small>Для памяти</small><b style="font-size:16px">${esc(a.fast||a.model||'—')}</b></div></div><p class="note">Модели меняются в Vercel → Settings → Environment Variables: NVIDIA_MODEL, NVIDIA_FALLBACK_MODEL, NVIDIA_FAST_MODEL. После изменения сделайте Redeploy.</p>`}
+ if(atab==='system')b=`<fieldset><legend>Сервер</legend><p class="note" style="margin-top:0">База: ${STATS?.db?'Neon Postgres':'память процесса (данные пропадут при перезапуске — задайте DATABASE_URL)'}. Ключ NVIDIA хранится только на сервере. Ответы персонажей идут потоком через /api/stories/…/reply.</p><div class="row"><button class="btn" data-act="admReload">Обновить данные</button><button class="btn g d" data-act="admLogout">Выйти из админки</button></div></fieldset>`;
+ return`<h1>Админ-панель</h1><p class="sub">Персонажи, жанры, модерация, лимиты и статистика.</p><div class="tabs">${T.map(([k,l])=>`<button class="${atab===k?'on':''}" data-act="atab" data-t="${k}">${l}${k==='reports'&&openR?` (${openR})`:''}</button>`).join('')}</div>${b}`}
+function usageChart(){const days=[...Array(14)].map((_,i)=>{const d=new Date(now()-(13-i)*864e5).toISOString().slice(0,10);const x=(STATS?.stats?.days||[]).find(y=>y.day===d);return{d,tok:x?x.tokens:0,msgs:x?x.msgs:0}});const mx=Math.max(1,...days.map(d=>d.tok));
+ return`<div class="panel" style="margin-bottom:16px"><h3>Токены по дням, 14 дней</h3><div style="display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:6px;align-items:end;height:150px;margin-top:12px">${days.map(d=>`<div title="${d.d}: ${d.tok} токенов, ${d.msgs} ответов" style="height:${Math.max(2,d.tok/mx*100)}%;background:linear-gradient(180deg,#fff,#52525b);border-radius:6px 6px 2px 2px;opacity:${d.tok?1:.25}"></div>`).join('')}</div><div style="display:flex;justify-content:space-between;color:var(--mut);font-size:12px;margin-top:6px"><span>${days[0].d.slice(5)}</span><span>макс ${num(mx)}</span><span>${days[13].d.slice(5)}</span></div></div>`}
+
+/* ---------- РЕНДЕР ---------- */
+const VIEWS={discover:vDiscover,stories:vStories,'new-story':vWizard,chat:vChat,create:vCreate,'my-characters':vMyChars,personas:vPersonas,universes:vUniverses,favorites:vFavs,profile:vProfile,notifications:vNotifs,premium:vPremium,prefs:vPrefs,help:vHelp,admin:vAdmin};
+function render(){const r=route();const f=VIEWS[r]||vDiscover;renderNav();const y=r==='chat'?0:scrollY;const same=lastDrawn===r&&!ANIM;lastDrawn=r;ANIM=false;document.body.classList.toggle('norv',same);$('#view').innerHTML=f();armReveal();if(r==='discover')heroFx();if(r==='chat'){scrollChat();const i=$('#inp');if(i&&!busy&&matchMedia('(min-width:861px)').matches)i.focus()}else scrollTo(0,y)}
+let lastR=route();addEventListener('hashchange',()=>{const r=route();if(r!==lastR){ANIM=true;if(lastR==='create'&&r!=='create'&&!fromWiz)D=null;lastR=r;scrollTo(0,0)}closeModal();render()});
+
+/* ---------- ДЕЙСТВИЯ ---------- */
+const A={
+ go:d=>{closeModal();go(d.r)},close:closeModal,ovClose:(d,t,e)=>{if(e.target===t)closeModal()},
+ goProfile:()=>go('profile'),focusSearch:()=>{go('discover');setTimeout(()=>{const q=$('#q');if(q){q.scrollIntoView({block:'center'});q.focus()}},80)},accMenu:()=>{const m=$('#acc');m.hidden=!m.hidden},
+ openChar:d=>openChar(d.id),openUni:d=>openUni(d.id),openCreator:(d,t,e)=>{e.preventDefault();openCreator(d.id)},
+ filtG:d=>{filt.g=d.g;render()},
+ useTpl:d=>{const t=TEMPLATES.find(x=>x.id===d.id);W=newW();W.tpl=t.id;W.genres=t.g.slice();W.scenario=t.sc;W.place=t.place||'';W.mood=t.mood||'';W.title=t.ru;go('new-story')},
+ startWith:d=>{W=newW();W.charId=d.id;W.step=2;closeModal();go('new-story')},
+ like:d=>{const i=S.liked.indexOf(d.id);i<0?S.liked.push(d.id):S.liked.splice(i,1);save();openChar(d.id)},
+ favChar:d=>{const a=S.favs.chars,i=a.indexOf(d.id);i<0?a.push(d.id):a.splice(i,1);save();toast(i<0?'Добавлено в избранное':'Убрано из избранного');openChar(d.id)},
+ favUni:d=>{const a=S.favs.universes,i=a.indexOf(d.id);i<0?a.push(d.id):a.splice(i,1);save();openUni(d.id)},
+ follow:d=>{const a=S.favs.creators,i=a.indexOf(d.id);i<0?a.push(d.id):a.splice(i,1);if(i<0)notify('follow',`Вы подписались на @${creator(d.id).nick}. Новые публикации автора появятся здесь.`);save();openCreator(d.id);renderNav()},
+ share:async d=>{const c=ch(d.id);const t=`${c.name} — ${c.tagline}\nAI Roleplay · @${creator(c.creatorId).nick}`;try{await navigator.clipboard.writeText(t);toast('Описание персонажа скопировано')}catch(e){toast('Не удалось скопировать')}},
+ report:d=>{modal(`<h2>Жалоба</h2><p class="sub" style="margin-top:6px">Модераторы проверят контент.</p><div class="f"><label for="rr">Причина</label><select class="i" id="rr"><option>Неприемлемый контент</option><option>Сексуализация несовершеннолетних</option><option>Нарушение авторских прав</option><option>Оскорбления, травля</option><option>Спам</option><option>Другое</option></select></div><div class="f"><label for="rt">Подробности</label><textarea class="i" id="rt"></textarea></div><button class="btn p" id="rSend">Отправить жалобу</button>`);$('#rSend').onclick=async()=>{try{await api('reports',{method:'POST',body:{kind:d.kind,id:d.id,reason:$('#rr').value,text:$('#rt').value.trim()}})}catch(e){return apiErr(e)}notify('moderation','Жалоба отправлена модераторам.');closeModal();toast('Спасибо, жалоба отправлена')}},
+ newChar:d=>{D=blankChar();ctab=d.ai?'ai':'manual';fromWiz=!!d.w;closeModal();go('create')},
+ editChar:d=>{D=JSON.parse(JSON.stringify(ch(d.id)));ctab='manual';fromWiz=false;closeModal();go('create')},
+ delChar:d=>confirmBox('Удалить персонажа из каталога? Истории пользователей с ним больше нельзя будет продолжить.',async()=>{try{await dropChar(d.id)}catch(e){return dbFail(e)}toast('Персонаж удалён');render()}),
+ ctab:d=>{syncD();ctab=d.t;render()},aiCreate,regenField:(d,t)=>regenField(d.k,t),
+ saveChar:d=>saveChar(d.mode),cancelChar:()=>{D=null;if(fromWiz){fromWiz=false;go('new-story')}else history.length>1?history.back():go('my-characters')},
+ rmAv:()=>{syncD();D.img='';render()},rmGal:d=>{syncD();D.gallery.splice(+d.i,1);render()},
+ tglChip:(d,t)=>t.classList.toggle('on'),
+ wPick:d=>{W.charId=d.id;render()},wPer:d=>{W.personaId=d.id;render()},
+ wTpl:d=>{syncW();const t=TEMPLATES.find(x=>x.id===d.id);W.tpl=t.id;W.genres=t.g.filter(genOk);W.scenario=t.sc;W.place=t.place;W.mood=t.mood;if(!W.title)W.title=t.ru;render()},
+ wStep:d=>{syncW();if(W.step===1&&+d.d>0){const c=ch(W.charId);if(c&&!W.genres.length)W.genres=c.genres.filter(genOk);if(c&&!W.universeId)W.universeId=c.universeId||''}W.step=clamp(W.step+ +d.d,1,4);render();scrollTo(0,0)},
+ wStart:()=>{syncW();startStory()},
+ newPersona:d=>{fromWiz=!!d.w;personaModal(null)},editPersona:d=>personaModal(d.id),savePersona,
+ delPersona:d=>confirmBox('Удалить образ? Истории с ним продолжатся без образа.',async()=>{try{await api('personas/'+d.id,{method:'DELETE'})}catch(e){return apiErr(e)}S.personas=S.personas.filter(p=>p.id!==d.id);closeModal();render()}),
+ newUni:()=>uniModal(null),editUni:d=>uniModal(d.id),saveUni,aiUni:(d,t)=>aiUni(t),
+ delUni:d=>confirmBox('Удалить вселенную? Персонажи останутся без мира.',async()=>{try{await dropUni(d.id);for(const c of S.chars.filter(c=>c.universeId===d.id))await putChar({...c,universeId:''})}catch(e){return dbFail(e)}render()}),
+ openStory:d=>{S.cur=d.id;closeModal();save();go('chat')},
+ delStory:d=>confirmBox('Удалить историю вместе с перепиской, памятью и отношениями?',async()=>{try{await api('stories/'+d.id,{method:'DELETE'})}catch(e){return apiErr(e)}S.stories=S.stories.filter(s=>s.id!==d.id);if(S.cur===d.id)S.cur=null;save();render()}),
+ send:()=>{const i=$('#inp');if(!i||busy)return;const v=i.value.trim();if(!v)return;i.value='';generate('new',v.slice(0,4000))},
+ stop:()=>busy&&busy.abort(),regen:()=>generate('regen'),contin:()=>generate('continue'),
+ editMsg:d=>{const st=sto(S.cur),m=st.msgs.find(x=>x.id===d.id);if(!m||busy)return;const el=$(`[data-mid="${d.id}"] .tx`);el.innerHTML=`<textarea class="i" id="em" style="min-height:100px">${esc(m.text)}</textarea><div class="row" style="margin-top:6px"><button class="btn s p" id="emS">Сохранить</button><button class="btn s" id="emC">Отмена</button></div>`;$('#em').focus();$('#emS').onclick=async()=>{const v=$('#em').value.trim();if(!v)return;try{await api('messages/'+m.id,{method:'PATCH',body:{text:v}})}catch(e){return apiErr(e)}m.text=v;m.edited=true;render()};$('#emC').onclick=render},
+ delMsg:async d=>{if(busy)return;const st=sto(S.cur);try{await api('messages/'+d.id,{method:'DELETE'})}catch(e){return apiErr(e)}st.msgs=st.msgs.filter(x=>x.id!==d.id);render()},
+ sidePanel:()=>{const st=sto(S.cur),c=ch(st.charId);modal(`<h2 style="margin-bottom:14px">${esc(st.title)}</h2><div class="cside" style="background:none;padding:0">${sidePanel(st,c,st.personaId==='main'?S.user:per(st.personaId)||{name:userName(st),hue:220})}</div>`)},
+ addMem:()=>memEdit(null),editMem:d=>memEdit(d.id),
+ delMem:async d=>{const st=sto(S.cur);try{await api('memory/'+d.id,{method:'DELETE'})}catch(e){return apiErr(e)}st.mem=st.mem.filter(m=>m.id!==d.id);refreshSide()},
+ memNow:()=>updateMemory(sto(S.cur),false),
+ memReset:()=>confirmBox('Сбросить память и краткое содержание этой истории? Переписка и отношения сохранятся.',async()=>{const st=sto(S.cur);try{await api(`stories/${st.id}/memory`,{method:'DELETE'})}catch(e){return apiErr(e)}st.mem=[];st.summary='';render()}),
+ editStory:()=>{const st=sto(S.cur);const fav=S.favs.stories.includes(st.id);modal(`<h2>Настройки истории</h2><form id="sf" onsubmit="return false" style="margin-top:14px">${[['title','Название'],['place','Место действия'],['mood','Атмосфера'],['scenario','Сценарий',1],['backstory','Предыстория',1],['rules','Дополнительные правила',1]].map(([k,l,ta])=>`<div class="f"><label for="s_${k}">${l}</label>${ta?`<textarea class="i" id="s_${k}" name="${k}">${esc(st[k])}</textarea>`:`<input class="i" id="s_${k}" name="${k}" value="${esc(st[k])}">`}</div>`).join('')}</form><div class="row"><button class="btn p" id="sfS">Сохранить</button><button class="btn" id="sfF">${ic('bookmark')}${fav?'Убрать из избранного':'В избранное'}</button></div>`);
+  $('#sfS').onclick=async()=>{const f=$('#sf');const b={};['title','place','mood','scenario','backstory','rules'].forEach(k=>b[k]=f.elements[k].value);try{await api('stories/'+st.id,{method:'PATCH',body:b})}catch(e){return apiErr(e)}Object.assign(st,b);closeModal();render()};$('#sfF').onclick=()=>{const a=S.favs.stories,i=a.indexOf(st.id);i<0?a.push(st.id):a.splice(i,1);save();closeModal();toast(i<0?'История в избранном':'Убрано')}},
+ genSet:()=>{closeModal();go('prefs')},
+ editProfile:()=>{modal(`<h2>Профиль</h2><div class="row" style="margin:14px 0"><span id="meImg">${av(S.user,'a64')}</span><label class="btn s">${ic('plus',14)}Аватар<input type="file" accept="image/*" data-img="me" hidden></label></div><div class="f"><label for="pn">Имя</label><input class="i" id="pn" value="${esc(S.user.name)}"></div><div class="f"><label for="pk">Никнейм</label><input class="i" id="pk" value="${esc(S.user.nick)}"></div><div class="f"><label for="pb">О себе</label><textarea class="i" id="pb">${esc(S.user.bio)}</textarea></div><button class="btn p" id="pS">Сохранить</button>`);$('#pS').onclick=()=>{S.user.name=$('#pn').value.trim()||S.user.name;S.user.nick=($('#pk').value.trim()||S.user.nick).replace(/[^\w.-]/g,'').slice(0,24)||S.user.nick;S.user.bio=$('#pb').value.trim().slice(0,300);save();api('me',{method:'PATCH',body:{name:S.user.name,nick:S.user.nick}}).catch(()=>{});closeModal();render()}},
+ readN:d=>{const n=S.notifs.find(x=>x.id===d.id);n.read=true;save();render()},readAll:()=>{S.notifs.forEach(n=>n.read=true);save();render()},
+ admLogin:async()=>{const pw=$('#admPw')?.value||'';if(!pw)return toast('Введите пароль');try{await api('admin/login',{method:'POST',body:{password:pw}})}catch(e){return apiErr(e)}toast('Вы вошли как администратор');STATS=null;await boot()},
+ admLogout:async()=>{try{await api('admin/logout',{method:'POST'})}catch(e){}ADMIN=false;STATS=null;toast('Вы вышли из админки');await boot();go('discover')},
+ admReload:()=>{STATS=null;loadCatalog().then(()=>loadAdmin()).catch(apiErr)},
+ ageGate:()=>ageGate(),
+ copyData:()=>{},
+ resetAll:()=>confirmBox('Очистить данные этого браузера (избранное, лайки, уведомления, профиль)? Персонажи и истории на сервере сохранятся.',()=>{try{localStorage.removeItem(KEY)}catch(e){}location.reload()}),
+ atab:d=>{atab=d.t;if(['overview','reports','models','system'].includes(d.t))loadAdmin();render()},
+ ban:()=>{},
+ admHide:async d=>{const c=ch(d.id);try{await putChar({...c,status:c.status==='hidden'?'ok':'hidden'})}catch(e){return dbFail(e)}render()},
+ admHideU:async d=>{const u=uni(d.id);try{await putUni({...u,status:u.status==='hidden'?'ok':'hidden'})}catch(e){return dbFail(e)}render()},
+ toQueue:()=>{atab='queue';go('admin')},
+ withdraw:async d=>{const items=MYSUBS.filter(x=>x.sid!==d.sid);try{await DB.doc('subs/'+ME).set({items});MYSUBS=items}catch(e){return dbFail(e)}render()},
+ subView:d=>{const x=ALLSUBS.find(y=>y.uid===d.uid&&y.sid===d.sid);if(!x)return;const c=x.char;modal(`<div class="row" style="gap:16px">${av(c,'a96')}<div><h1>${esc(c.name)}</h1><p class="sub" style="margin:0">${esc(c.age)} лет · ${esc(c.rating)} · от @${esc(x.nick)}</p></div></div><div style="margin-top:16px">${CF.slice(2).map(([k,l])=>c[k]?`<div class="kv"><h3>${l}</h3><p>${esc(c[k])}</p></div>`:'').join('')}</div><div class="row"><button class="btn p" data-act="subOk" data-uid="${esc(x.uid)}" data-sid="${esc(x.sid)}">Одобрить</button><button class="btn d" data-act="subNo" data-uid="${esc(x.uid)}" data-sid="${esc(x.sid)}">Отклонить</button></div>`,true)},
+ subOk:async d=>{const x=ALLSUBS.find(y=>y.uid===d.uid&&y.sid===d.sid);if(!x)return;const c={...x.char,id:uid(),creatorId:'u:'+x.uid,author:{nick:x.nick},likes:0,chats:0,status:'ok',created:now(),public:true,draft:false};
+  if((c.genres||[]).some(g=>ROM.has(g))&&c.age<18)return toast('Нельзя одобрить: романтический персонаж младше 18');
+  try{await putChar(c);await setSub(x.uid,x.sid,{status:'approved',charId:c.id})}catch(e){return dbFail(e)}closeModal();toast('Одобрено — персонаж в каталоге');render()},
+ subNo:d=>{modal(`<h2>Отклонить заявку</h2><div class="f" style="margin-top:14px"><label for="rjr">Причина (увидит автор)</label><input class="i" id="rjr" value="Не соответствует правилам платформы"></div><button class="btn d" id="rjS">Отклонить</button>`);$('#rjS').onclick=async()=>{try{await setSub(d.uid,d.sid,{status:'rejected',reason:$('#rjr').value.trim().slice(0,200)})}catch(e){return dbFail(e)}closeModal();render()}},
+ addGenre:()=>{const n=$('#ngName').value.trim();if(!n)return toast('Введите название жанра');if(CFG.genres.some(g=>g.name.toLowerCase()===n.toLowerCase()))return toast('Такой жанр уже есть');CFG={...CFG,genres:[...CFG.genres,{id:'g_'+uid(),name:n.slice(0,40),rom:$('#ngRom').checked}]};putCfg(true);toast('Жанр добавлен');render()},
+ delGenre:d=>confirmBox('Удалить жанр из каталога?',()=>{CFG={...CFG,genres:CFG.genres.filter(g=>g.id!==d.id)};if(!CFG.genres.length)CFG.genres=DEF_GENRES;if(filt.g===d.id)filt.g='';putCfg(true);render()}),
+ repAct:async d=>{const r=REPS.find(x=>x.id===d.rid);if(!r)return;try{if(d.a==='hide'){const o=r.kind==='character'?ch(r.target):uni(r.target);if(o)await(r.kind==='character'?putChar({...o,status:'hidden'}):putUni({...o,status:'hidden'}))}await api('admin/reports/'+r.id,{method:'PATCH',body:{status:d.a==='hide'?'hidden':'dismissed'}});r.status=d.a==='hide'?'hidden':'dismissed'}catch(e){return apiErr(e)}render()}};
+async function setSub(u,sid,patch){const items=ALLSUBS.filter(x=>x.uid===u).map(({uid,...x})=>x.sid===sid?{...x,...patch}:x);await DB.doc('subs/'+u).set({items});ALLSUBS=ALLSUBS.map(x=>x.uid===u&&x.sid===sid?{...x,...patch}:x)}
+function refreshSide(){const st=sto(S.cur);if(!st)return;const c=ch(st.charId),pu=st.personaId==='main'?S.user:per(st.personaId)||{name:userName(st),hue:220};const s=$('#cside');if(s)s.innerHTML=sidePanel(st,c,pu);const md=$('.md .cside');if(md)md.innerHTML=sidePanel(st,c,pu)}
+function memEdit(id){const st=sto(S.cur),m=id?st.mem.find(x=>x.id===id):{type:'fact',text:''};
+ modal(`<h2>${id?'Изменить воспоминание':'Новое воспоминание'}</h2><div class="f" style="margin-top:14px"><label for="mt">Тип</label><select class="i" id="mt">${Object.entries(MEMT).map(([k,l])=>`<option value="${k}" ${m.type===k?'selected':''}>${l}</option>`).join('')}</select></div><div class="f"><label for="mx">Текст</label><textarea class="i" id="mx" maxlength="300">${esc(m.text)}</textarea></div><button class="btn p" id="mS">Сохранить</button>`);
+ $('#mS').onclick=async()=>{const t=$('#mx').value.trim(),ty=$('#mt').value;if(!t)return;try{if(id){await api('memory/'+id,{method:'PATCH',body:{type:ty,text:t}});m.type=ty;m.text=t}else{const r=await api(`stories/${st.id}/memory`,{method:'POST',body:{type:ty,text:t}});st.mem.push(r.mem)}}catch(e){return apiErr(e)}closeModal();render()}}
+function ageGate(){modal(`<h2>Укажите ваш возраст</h2><p class="sub" style="margin-top:8px">Это нужно, чтобы применять возрастные ограничения контента. Для пользователей младше 18 романтические сценарии отключены.</p><div class="f"><label for="by">Год рождения</label><input class="i" id="by" type="number" min="1900" max="${new Date().getFullYear()}" inputmode="numeric" placeholder="Например, 2001"></div><button class="btn p" id="byS">Продолжить</button>`);
+ $('#byS').onclick=()=>{const y=+$('#by').value,cy=new Date().getFullYear();if(!y||y<1900||y>cy)return toast('Введите корректный год');S.user.age=cy-y>=18?'adult':'teen';save();api('me',{method:'PATCH',body:{age:S.user.age,name:S.user.name}}).then(()=>loadCatalog()).then(()=>render()).catch(apiErr);closeModal();render()}}
+
+document.addEventListener('click',e=>{const m=$('#acc');if(!m.hidden&&!e.target.closest('#acc,[data-act=accMenu]'))m.hidden=true;if(e.target.closest('#acc a'))m.hidden=true;const t=e.target.closest('[data-act]');if(!t)return;const f=A[t.dataset.act];if(!f)return;if(t.tagName==='A')e.preventDefault();f(t.dataset,t,e)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#modal').innerHTML)closeModal();if(e.key==='Enter'&&e.target.matches('.cc[data-act],.li[data-act]'))e.target.click();if(e.target.id==='inp'&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();A.send()}});
+document.addEventListener('input',e=>{const t=e.target;if(t.id==='inp'){t.style.height='auto';t.style.height=Math.min(180,t.scrollHeight)+'px'}
+ if(t.id==='q'){QS=t.value;clearTimeout(qT);qT=setTimeout(()=>{if(route()!=='discover')go('discover');else render();const q=$('#q');if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length)}},280)}
+ if(t.dataset.gname){CFG={...CFG,genres:CFG.genres.map(g=>g.id===t.dataset.gname?{...g,name:t.value.slice(0,40)}:g)};putCfg()}
+ if(t.dataset.adm==='blocked'){CFG={...CFG,blocked:t.value};putCfg()}
+ if(t.dataset.lim){const[p,f]=t.dataset.lim.split('.');CFG={...CFG,limits:{...CFG.limits,[p]:{...CFG.limits[p],[f]:Math.max(0,+t.value||0)}}};putCfg();clearTimeout(window._mt);window._mt=setTimeout(()=>api('me').then(me=>{ME=me}).catch(()=>{}),1500)}});
+document.addEventListener('change',async e=>{const t=e.target;
+ if(t.id==='sortSel'){filt.sort=t.value;render()}
+ if(t.id==='stSel'){S.cur=t.value;save();render()}
+ if(t.dataset.gen){S.gen[t.dataset.gen]=t.value;save()}
+ if(t.dataset.adm==='memEvery'){CFG={...CFG,memEvery:+t.value};putCfg(true)}
+ if(t.dataset.myplan){api('me',{method:'PATCH',body:{plan:t.value}}).then(()=>api('me')).then(me=>{ME=me;S.user.plan=me.user.plan;toast('Ваш тариф: '+me.user.plan);render()}).catch(apiErr)}
+ if(t.dataset.adm==='autoMod'){CFG={...CFG,autoMod:t.checked};putCfg(true)}
+ if(t.dataset.adm==='allowSubs'){CFG={...CFG,allowSubs:t.checked};putCfg(true);toast(t.checked?'Пользователи могут предлагать персонажей':'Создавать персонажей можете только вы')}
+ if(t.dataset.grom){CFG={...CFG,genres:CFG.genres.map(g=>g.id===t.dataset.grom?{...g,rom:t.checked}:g)};putCfg(true)}
+ if(t.dataset.img){const k=t.dataset.img;let src;try{src=await resizeImg(t.files[0],k==='uni'?640:320)}catch(err){return toast('Не удалось прочитать изображение')}
+  if(k==='avatar'){syncD();D.img=src;render()}
+  if(k==='gallery'){syncD();if(D.gallery.length>=3)return toast('Максимум 3 доп. изображения');D.gallery.push(src);render()}
+  if(k==='persona'){P.img=src;$('#pImg').innerHTML=av(P,'a96')}
+  if(k==='uni'){U.img=src;$('#uImg').textContent='Обложка загружена'}
+  if(k==='me'){S.user.img=src;save();$('#meImg').innerHTML=av(S.user,'a64')}}});
+
+/* ---------- интерактивный курсор ---------- */
+if(canHover){
+ const ring=document.createElement('div');ring.id='cur';ring.innerHTML='<span></span>';const dot=document.createElement('div');dot.id='curDot';document.body.append(ring,dot);
+ const lab=ring.firstChild;let mx=-100,my=-100,rx=-100,ry=-100,lx=0,ly=0,lt=0,state='';
+ const setState=st=>{if(st===state)return;ring.classList.remove('hov','card','text');if(st)ring.classList.add(st);state=st};
+ addEventListener('mousemove',e=>{mx=e.clientX;my=e.clientY;document.body.classList.add('curon');
+  const t=e.target;const tx=t.closest('input:not([type=checkbox]):not([type=file]):not([type=range]),textarea,[contenteditable]');
+  const cd=t.closest('#view .cc[data-act=openChar],#view .cc[data-act=openStory],#view .cc[data-act=openUni],#view .sc');
+  if(tx)setState('text');else if(cd){setState('card');lab.textContent=cd.matches('[data-act=openStory]')?'Продолжить':cd.matches('[data-act=openUni]')?'Мир':'Открыть'}
+  else if(t.closest('a,button,[data-act],label,select,summary,.chip,input[type=checkbox]'))setState('hov');else setState('');
+  const n=performance.now(),sp=Math.hypot(mx-lx,my-ly);if(sp>38&&n-lt>28){lt=n;const d=document.createElement('i');d.className='ctrail';d.style.left=mx+'px';d.style.top=my+'px';document.body.append(d);setTimeout(()=>d.remove(),700)}lx=mx;ly=my},{passive:true});
+ document.addEventListener('mouseleave',()=>document.body.classList.remove('curon'));
+ addEventListener('mousedown',()=>ring.classList.add('down'));addEventListener('mouseup',()=>ring.classList.remove('down'));
+ addEventListener('click',e=>{const c=document.createElement('i');c.className='cring';c.style.left=e.clientX+'px';c.style.top=e.clientY+'px';document.body.append(c);setTimeout(()=>c.remove(),650)},true);
+ const loop=()=>{rx+=(mx-rx)*.18;ry+=(my-ry)*.18;ring.style.transform=`translate(${rx.toFixed(1)}px,${ry.toFixed(1)}px)`;dot.style.transform=`translate(${mx}px,${my}px)`;requestAnimationFrame(loop)};requestAnimationFrame(loop);
+}
+render();boot();
+}
+</script>
+</body>
+</html>
