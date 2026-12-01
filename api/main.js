@@ -2,6 +2,7 @@
 import { createHmac, randomBytes, timingSafeEqual, createHash, scryptSync } from 'node:crypto';
 import * as AI from '../lib/ai.js';
 import { verifyGoogle } from '../lib/google.js';
+import { generateImage, imageModel, ImageError } from '../lib/image.js';
 import { systemPrompt, chatMessages, userNameOf, fill, MEMT, REL, stage, MAX_TOKENS } from '../lib/prompt.js';
 
 let S = null; // хранилище загружается при первом запросе
@@ -18,7 +19,7 @@ const GOOGLE_ID = process.env.GOOGLE_CLIENT_ID || '';
 const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 const DEF_CFG = {
   genres: [{ id: 'Romance', name: 'Романтика', rom: true }, { id: 'Fantasy', name: 'Фэнтези' }, { id: 'Mystery', name: 'Мистика' }, { id: 'Detective', name: 'Детектив' }],
-  autoMod: true, blocked: '', allowSubs: true, memEvery: 2, requireLogin: true, freePlans: true,
+  autoMod: true, blocked: '', allowSubs: true, memEvery: 2, requireLogin: true, freePlans: true, aiSlots: 8,
   // msgs: ответов в день (0 = без лимита); delay: секунд «обдумывания»; cps: скорость печати, символов в секунду (0 = мгновенно)
   limits: { free: { msgs: 0, mem: 20, delay: 6, cps: 40 }, premium: { msgs: 0, mem: 80, delay: 0, cps: 0 }, creator: { msgs: 0, mem: 150, delay: 0, cps: 0 } },
 };
@@ -113,6 +114,28 @@ function cleanUni(b, old) {
 }
 const cleanPersona = (b, id) => { const p = { id }; for (const k of PERSONA_KEYS) p[k] = str(b[k], k === 'bio' || k === 'backstory' ? 2000 : 600).trim(); p.hue = Math.round(Number(b.hue) || 0) % 360; p.img = typeof b.img === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(b.img) && b.img.length < 400000 ? b.img : ''; if (!p.name) fail(400, 'Укажите имя образа'); return p; };
 const STORY_TEXT = { title: 120, scenario: 2000, place: 300, mood: 300, backstory: 2000, rules: 1500, summary: 2000 };
+
+// ---------- очередь к ИИ ----------
+// Одновременно к NVIDIA идёт не больше aiSlots запросов (Админ-панель → Лимиты). Остальные ждут;
+// порядок: Creator → Premium → Free, а ожидание постепенно повышает приоритет (бесплатные не застревают).
+const PRIO = { free: 1, premium: 2, creator: 3 };
+const prioOf = (ctx) => (ctx.admin ? 4 : PRIO[ctx.user.plan] || 1);
+const QUEUE_WAIT = 25000;
+const BUSY_MSG = 'Сейчас наплыв людей — сервер не успел взяться за ответ. Попробуйте ещё раз через минуту.';
+async function takeSlot(ctx, { prio = prioOf(ctx), maxWait = QUEUE_WAIT, onWait, signal } = {}) {
+  const C = await cfg(); const slots = Math.max(1, C.aiSlots || 8);
+  const id = uid('q_'); await S.qJoin(id, prio); const t0 = Date.now(); let told = false;
+  try {
+    for (;;) {
+      if (await S.qAdmit(id, slots)) break;
+      if (!told) { told = true; onWait?.(); }
+      if (Date.now() - t0 > maxWait || signal?.aborted) { await S.qLeave(id); return null; }
+      await sleep(600 + Math.random() * 300); await S.qBeat(id);
+    }
+  } catch (e) { await S.qLeave(id).catch(() => {}); throw e; }
+  const beat = setInterval(() => S.qBeat(id).catch(() => {}), 5000);
+  return { waited: Date.now() - t0, queued: told, release: () => { clearInterval(beat); return S.qLeave(id).catch(() => {}); } };
+}
 
 // ---------- маршруты ----------
 const routes = [];
@@ -262,6 +285,7 @@ on('PUT', 'config', async (ctx) => {
   if (b.blocked != null) n.blocked = str(b.blocked, 4000);
   if (b.requireLogin != null) n.requireLogin = !!b.requireLogin;
   if (b.freePlans != null) n.freePlans = !!b.freePlans;
+  if (b.aiSlots != null) n.aiSlots = Math.max(1, Math.min(100, parseInt(b.aiSlots) || 8));
   if (b.allowSubs != null) { n.allowSubs = !!b.allowSubs; n.subsSet = 1; }
   if (b.memEvery != null) n.memEvery = Math.max(1, Math.min(10, parseInt(b.memEvery) || 2));
   if (b.limits) for (const p of PLANS) if (b.limits[p]) { const x = b.limits[p]; n.limits[p] = { msgs: Math.max(0, parseInt(x.msgs) || 0), mem: Math.max(1, parseInt(x.mem) || 1), delay: Math.max(0, Math.min(25, Number(x.delay) || 0)), cps: Math.max(0, Math.min(2000, parseInt(x.cps) || 0)) }; }
@@ -416,11 +440,16 @@ on('POST', 'stories/:sid/reply', async (ctx) => {
   const delayMs = Math.round(Math.min(25, L.delay || 0) * 1000), cps = L.cps || 0, paced = delayMs > 0 || cps > 0;
   const stream = new ReadableStream({
     async start(ctrl) {
-      let full = '', buf = '', out = 0, done = false; const t0 = Date.now(), deadline = t0 + 50000;
+      let full = '', buf = '', out = 0, done = false; const deadline = ctx.t0 + 52000;
       const send = (t) => { if (t) ctrl.enqueue(enc.encode(t)); };
       send('\u0001'); // первый байт сразу — чтобы заголовки (задержка тарифа) дошли до клиента без ожидания
+      // Очередь: при наплыве ждём свободный слот (\u0002 — «ждём», \u0003 — «взялись за ответ»)
+      const slot = await takeSlot(ctx, { onWait: () => send('\u0002'), signal: req.signal }).catch(() => null);
+      if (!slot) { send('\u0000ERR:' + BUSY_MSG); ctrl.close(); return; }
+      if (slot.queued) send('\u0003');
+      const wait = Math.max(0, delayMs - slot.waited); // время в очереди засчитывается в «обдумывание» Free
       const pump = paced ? (async () => {
-        await sleep(delayMs);
+        await sleep(wait);
         while (!done || out < buf.length) {
           const left = buf.length - out;
           if (left > 0) {
@@ -433,8 +462,9 @@ on('POST', 'stories/:sid/reply', async (ctx) => {
         }
       })() : null;
       let err = '';
-      try { full = await AI.streamText(messages, { max: MAX_TOKENS[len] || MAX_TOKENS.medium, temp: 0.9, stop: [`\n${un}:`, `\n**${un}`], signal: req.signal }, (d) => { if (paced) buf += d; else send(d); }); }
+      try { full = await AI.streamText(messages, { max: MAX_TOKENS[len] || MAX_TOKENS.medium, temp: 0.9, stop: [`\n${un}:`, `\n**${un}`], signal: req.signal, deadline: ctx.t0 + 55000 }, (d) => { if (paced) buf += d; else send(d); }); }
       catch (e) { err = e.message || 'Ошибка генерации'; }
+      finally { await slot.release(); }
       done = true; if (pump) await pump;
       if (err) send('\u0000ERR:' + err);
       try {
@@ -478,7 +508,7 @@ ${msgs.map((m) => `${m.role === 'u' ? un : c.name}: ${m.text}`).join('\n')}
   await S.putStory(st);
   await S.addUsage(ctx.id, today(), 0, Math.round(prompt.length / 3.5));
   return json({ mem: cur, summary: st.summary, rel: st.rel, stage: stage(st.rel, teen) });
-});
+}, { slot: 'bg' });
 
 // --- AI Creator (админ) ---
 const SAFE_GEN = 'В анкете — без откровенных сексуальных описаний. Персонажи с романтикой или флиртом — только взрослые от 18 лет. Если такой персонаж учится — только в университете или колледже (студент/студентка), никогда не в школе: никаких школьников, классов, учителей-и-учеников и подростков.';
@@ -495,17 +525,17 @@ on('POST', 'ai/character', async (ctx) => {
     if (nsfw) r.rating = '18+';
   }
   return json({ char: r });
-});
+}, { slot: 'user' });
 on('POST', 'ai/field', async (ctx) => {
   await canSubmit(ctx); const b = ctx.body; const label = str(b.label, 60); const ch = b.char || {};
   const t = await AI.complete([{ role: 'user', content: `Перепиши поле «${label}» анкеты персонажа ролевой платформы, сохранив согласованность с остальной анкетой. ${SAFE_GEN}\nАнкета:\n${Object.entries(CHAR_TEXT).map(([k]) => (ch[k] && k !== b.key ? `${k}: ${str(ch[k], 800)}` : '')).filter(Boolean).join('\n')}\nТекущее значение: ${str(ch[b.key], 1500) || '—'}\nВыведи только новый текст поля по-русски, 1–4 предложения${b.key === 'greeting' ? ', действия в *звёздочках*' : ''}. Без кавычек и пояснений.` }], { max: 500, temp: 0.9 });
   return json({ text: t.replace(/^["«]|["»]$/g, '') });
-});
+}, { slot: 'user' });
 on('POST', 'ai/universe', async (ctx) => {
   await canSubmit(ctx); const u = ctx.body.uni || {};
   const r = await AI.completeJSON([{ role: 'user', content: `Дополни вымышленную вселенную для ролевых историй. Сохрани то, что уже написано, и заполни пустые поля. ${SAFE_GEN}\nТекущие поля: ${JSON.stringify(Object.fromEntries(Object.keys(UNI_TEXT).map((k) => [k, str(u[k], 800)])))}\nВерни ТОЛЬКО JSON с ключами ${Object.keys(UNI_TEXT).join(', ')} — по-русски, каждое 1–4 предложения.` }], { max: 1800 });
   return json({ uni: r });
-});
+}, { slot: 'user' });
 
 // AI Creator образа пользователя: пол (обязательно), местоимения и пожелания — остальное придумывает ИИ.
 on('POST', 'ai/persona', async (ctx) => {
@@ -521,13 +551,48 @@ ${teen ? 'Пользователь несовершеннолетний: воз�
   if (!teen && parseInt(p.age) > 0 && parseInt(p.age) < 18) p.age = '18';
   if (!p.name) fail(502, 'ИИ не придумал имя — нажмите ещё раз');
   return json({ persona: { ...p, gender, pronouns } });
-});
+}, { slot: 'user' });
+
+// --- генерация аватарки по описанию персонажа или образа ---
+const IMG_STYLES = {
+  real: 'photorealistic portrait photo, 85mm lens, soft natural light, shallow depth of field, high detail skin',
+  anime: 'anime style illustration, clean line art, expressive eyes, vibrant colors, detailed shading',
+  art: 'digital painting, semi-realistic, cinematic lighting, painterly detail',
+};
+const IMG_DAY_LIMIT = 40;
+on('POST', 'ai/avatar', async (ctx) => {
+  const b = ctx.body; const kind = b.kind === 'persona' ? 'persona' : 'char';
+  if (kind === 'char') await canSubmit(ctx); else await needLogin(ctx);
+  // лимит генераций в день на аккаунт (картинки расходуют кредиты NVIDIA)
+  const u = { ...ctx.user }; delete u.id; delete u.created; const day = today();
+  if (!ctx.admin) { if (u.imgDay !== day) { u.imgDay = day; u.imgN = 0; } if ((u.imgN || 0) >= IMG_DAY_LIMIT) fail(429, `Лимит генераций аватарок на сегодня (${IMG_DAY_LIMIT}) исчерпан`); }
+  const d = b.data || {}; const f = (k, n = 300) => str(d[k], n).trim();
+  const desc = kind === 'char'
+    ? [['Имя', f('name', 80)], ['Возраст', f('age', 10)], ['Пол', f('gender', 40)], ['Коротко', f('tagline', 200)], ['Внешность', f('looks', 1200)], ['Характер', f('personality', 300)]]
+    : [['Имя', f('name', 80)], ['Возраст', f('age', 20)], ['Пол', f('gender', 40)], ['Кратко', f('short', 200)], ['Волосы', f('hair')], ['Глаза', f('eyes')], ['Рост', f('height', 60)], ['Одежда', f('clothes')], ['Особенности', f('features')], ['Детали', f('extra')], ['Характер', f('traits')]];
+  const text = desc.filter(([, v]) => v).map(([l, v]) => `${l}: ${v}`).join('\n');
+  if (!f('looks', 10) && !f('hair', 10) && !f('features', 10) && !f('short', 10) && !f('tagline', 10)) fail(400, 'Сначала опишите внешность — по ней будет нарисован аватар');
+  const age = parseInt(d.age) || 0; const style = IMG_STYLES[b.style] ? b.style : 'real';
+  const safe = `fully clothed, safe for work, no nudity, no text, no watermark, no logo${age >= 18 ? ', adult' : ''}`;
+  // Описание по-русски → короткий английский промпт для модели картинок (так FLUX рисует точнее).
+  const llm = AI.complete([{ role: 'user', content: `Write ONE English prompt (40-70 words) for an image generation model to draw an avatar of this character. Head-and-shoulders portrait, centered, looking at the viewer, natural expression matching the personality, simple atmospheric background. Describe only visible appearance: age look, gender, face, hair, eyes, skin, clothing, accessories, expression, lighting. Never sexualize. Output only the prompt, no quotes.\n\n${text}` }], { max: 220, temp: 0.7 }).catch(() => '');
+  const en = await Promise.race([llm, sleep(15000).then(() => '')]);
+  const base = `${(en || text.replace(/\n/g, '; ')).replace(/^["'«]|["'»]$/g, '').slice(0, 1200)}. ${IMG_STYLES[style]}, ${safe}`;
+  const n = Math.max(1, Math.min(3, parseInt(b.n) || 3));
+  const VAR = ['', ', slightly different angle', ', warm light'];
+  const deadline = Math.min(Date.now() + 38000, ctx.t0 + 55000);
+  const res = await Promise.allSettled(Array.from({ length: n }, (_, i) => generateImage(base + VAR[i], { deadline })));
+  const images = res.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+  if (!images.length) { const e = res.find((r) => r.status === 'rejected')?.reason; throw e instanceof ImageError ? new HttpError(e.status, e.message) : e; }
+  if (!ctx.admin) { u.imgN = (u.imgN || 0) + 1; await S.putUser(ctx.id, u); }
+  return json({ images, model: ctx.admin ? imageModel() : undefined });
+}, { slot: 'user' });
 
 // --- жалобы и статистика ---
 on('POST', 'reports', async ({ id, body }) => { await S.addReport(id, { id: uid('r_'), kind: body.kind === 'universe' ? 'universe' : 'character', target: str(body.id, 40), reason: str(body.reason, 100), text: str(body.text, 500) }); return json({ ok: true }); });
 on('GET', 'admin/reports', async (ctx) => { needAdmin(ctx); return json({ reports: await S.listReports() }); });
 on('PATCH', 'admin/reports/:rid', async (ctx) => { needAdmin(ctx); await S.setReport(ctx.p.rid, ctx.body.status === 'hidden' ? 'hidden' : 'dismissed'); return json({ ok: true }); });
-on('GET', 'admin/stats', async (ctx) => { needAdmin(ctx); return json({ stats: await S.stats(), ai: { configured: AI.aiConfigured(), model: AI.activeModel(), fallback: AI.FALLBACK || null, fast: AI.FAST || null, ...(AI.aiConfigured() ? await AI.modelsInfo() : {}) }, db: !!process.env.DATABASE_URL }); });
+on('GET', 'admin/stats', async (ctx) => { needAdmin(ctx); return json({ queue: await S.qStats(), stats: await S.stats(), ai: { configured: AI.aiConfigured(), model: AI.activeModel(), fallback: AI.FALLBACK || null, fast: AI.FAST || null, ...(AI.aiConfigured() ? await AI.modelsInfo() : {}) }, db: !!process.env.DATABASE_URL }); });
 
 // ---------- вход ----------
 async function handle(req) {
@@ -537,10 +602,14 @@ async function handle(req) {
   if (!r) return json({ error: 'Не найдено' }, 404);
   await loadStore(); await S.ensure();
   const ses = await session(req);
-  const ctx = { ...ses, req, p: path.match(r.re).groups || {}, body: req.method === 'GET' || req.method === 'DELETE' ? {} : await readJson(req) };
-  let res;
-  try { res = await r.fn(ctx); }
+  const ctx = { ...ses, req, t0: Date.now(), p: path.match(r.re).groups || {}, body: req.method === 'GET' || req.method === 'DELETE' ? {} : await readJson(req) };
+  let res, slot = null;
+  try {
+    if (r.slot) { slot = await takeSlot(ctx, r.slot === 'bg' ? { prio: 0.5, maxWait: 15000 } : {}); if (!slot) fail(503, BUSY_MSG); }
+    res = await AI.REQ.run({ deadline: ctx.t0 + 55000 }, () => r.fn(ctx));
+  }
   catch (e) { res = json({ error: e.message || 'Ошибка сервера' }, e.status || 500); if (!(e instanceof HttpError) && !(e instanceof AI.AiError)) console.error(e); }
+  finally { if (slot) await slot.release(); }
   if (ses.set.length && !(res.headers.get('set-cookie') || '').includes('rp_uid=')) { const h = new Headers(res.headers); for (const c of ses.set) h.append('Set-Cookie', c); res = new Response(res.body, { status: res.status, headers: h }); }
   return res;
 }
