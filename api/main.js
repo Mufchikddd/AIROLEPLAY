@@ -557,7 +557,7 @@ on('POST', 'stories/:sid/memory/refresh', async (ctx) => {
 ${msgs.map((m) => `${m.role === 'u' ? un : c.name}: ${m.text}`).join('\n')}
 
 Верни ТОЛЬКО JSON без пояснений: {"add":[{"type":"event|person|place|agreement|fact|relation|situation|plot","text":"короткий факт по-русски"}],"remove":["id устаревших записей"],"summary":"обновлённое краткое содержание сюжета, 2–4 предложения","delta":{"fr":0,"sym":0,"tr":0,"love":0,"rom":0,"cl":0}}
-Добавляй только новые важные факты (имена, события, договорённости, места, изменения сюжета, текущую ситуацию), не дублируй существующие. delta — целые числа от -6 до 6, изменения постепенные и обоснованные событиями.${teen ? ' love и rom всегда 0.' : ''}`;
+Добавляй только новые важные факты (имена, события, договорённости, места, изменения сюжета, текущую ситуацию), не дублируй существующие. delta — целые числа от -6 до 6. Отношения меняются ПОСТОЯННО: обычный дружелюбный разговор — fr +1…+3, tr +1…+2, sym 0…+2, cl 0…+1; тёплый, откровенный или весёлый момент — больше; комплименты и флирт — sym и love +1…+3; грубость, ложь, конфликт — отрицательные значения. 0 по всем — только если в сообщениях вообще ничего не произошло.${teen ? ' love и rom всегда 0.' : ''}`;
   const r = await AI.completeJSON([{ role: 'user', content: prompt }], { model: AI.FAST, max: 900, temp: 0.3 });
   const known = new Set(mem.map((m) => m.id));
   for (const rid of Array.isArray(r.remove) ? r.remove : []) if (known.has(rid)) await S.delMem(rid);
@@ -641,7 +641,7 @@ async function imagePrompt({ f, text, age, style, mode = 'portrait', scene = '',
     ? `Write ONE English description (45-75 words) of a single image that captures THIS moment of a story. The picture will be ${ST.llm}. ${keep} Show only this character (the other person is the viewer and is not shown), seen from the viewer's point of view, medium shot. Describe: the character's appearance${look ? ' — it MUST match the AVATAR description exactly (same hair, eyes, face, outfit, colors)' : ' (consistent with the profile)'}, their pose, gesture, facial expression and what they are doing right now, the setting, lighting and mood of the moment. Do not mention the art style, photography or camera. Keep it tasteful and non-sexual even for romantic moments. Output only the description, no quotes.${look ? `\n\nAVATAR (how the character really looks — follow it):\n${look}` : ''}\n\nCHARACTER PROFILE:\n${text}\n\nTHE MOMENT (from the story):\n${scene}`
     : `Write ONE English description (35-60 words) of this character's appearance for an image generation model. The picture will be ${ST.llm}. ${keep} Head-and-shoulders portrait, centered, looking at the viewer, expression matching the personality, simple background. Describe only what is visible: apparent age, gender, face, hair, eyes, clothing, accessories, expression. Do not mention the art style, photography or camera. Never sexualize. Output only the description, no quotes.\n\n${text}`;
   const llm = AI.complete([{ role: 'user', content: task }], { max: 230, temp: 0.7 }).catch(() => '');
-  let en = (await Promise.race([llm, sleep(15000).then(() => '')])) || text.replace(/\n/g, '; ');
+  let en = (await Promise.race([llm, sleep(10000).then(() => '')])) || (look || text).replace(/\n/g, '; ');
   const lead = /^\s*(a |an )?((close-?up|head-and-shoulders|medium shot|portrait|picture|image|photo\w*|illustration|drawing|painting|scene)[\s,]*)+of\s+/i;
   en = en.replace(/^["'«]|["'»]$/g, '').replace(lead, '').slice(0, 1100);
   // Страховка: если модель перепутала пол — исправляем слова в описании.
@@ -683,15 +683,16 @@ async function avatarLook(c) {
   if (!ref) return fallback;
   const key = createHash('sha1').update(ref).digest('hex').slice(0, 16);
   if (c.lookFor === key && c.look) return { look: c.look, style: c.lookStyle || c.artStyle || 'real' };
-  const t = await describeImage(ref, LOOK_Q, { deadline: Date.now() + 20000 });
-  if (!t) return fallback;
+  if (c.lookFail === key && Date.now() - (c.lookFailAt || 0) < 2 * 3600e3) return fallback; // недавно не получилось — не ждём снова
+  const t = await describeImage(ref, LOOK_Q, { deadline: Date.now() + 8000 });
+  if (!t) { const full = await S.getChar(c.id); if (full) { full.lookFail = key; full.lookFailAt = Date.now(); await S.putChar(full); } return fallback; }
   const st = /STYLE:\s*anime/i.test(t) ? 'anime' : /STYLE:\s*photo/i.test(t) ? 'real' : /STYLE:\s*painting/i.test(t) ? 'art' : '';
   const look = (t.match(/LOOK:\s*([\s\S]+)/i)?.[1] || t).replace(/\s+/g, ' ').trim().slice(0, 600);
   const full = await S.getChar(c.id); if (full) { full.look = look; full.lookFor = key; full.lookStyle = st; await S.putChar(full); }
   return { look, style: st || c.artStyle || 'real' };
 }
 
-const sceneAllowed = (ctx, C) => ctx.admin || ctx.user.plan === 'premium' || ctx.user.plan === 'creator' || !!({ ...DEF_CFG.scenes, ...(C.scenes || {}) }).free;
+const sceneAllowed = (ctx, C) => ctx.user.plan === 'premium' || ctx.user.plan === 'creator' || !!({ ...DEF_CFG.scenes, ...(C.scenes || {}) }).free;
 const stripMarks = (t) => String(t || '').replace(/[*_]/g, '').replace(/\s+/g, ' ').trim();
 on('POST', 'stories/:sid/scene', async (ctx) => {
   const st = await ownStory(ctx); const C = await cfg();
@@ -706,9 +707,9 @@ on('POST', 'stories/:sid/scene', async (ctx) => {
   const f = (k, n = 300) => str(d[k], n).trim();
   const text = [['Имя', f('name', 80)], ['Возраст', String(c.age)], ['Пол', f('gender', 40)], ['Коротко', f('tagline', 200)], ['Внешность', f('looks', 1200)]].filter(([, v]) => v).map(([l, v]) => `${l}: ${v}`).join('\n');
   const scene = [st.place && `Место: ${st.place}`, st.mood && `Атмосфера: ${st.mood}`, stripMarks(m.text).slice(0, 1600)].filter(Boolean).join('\n');
-  const al = await avatarLook(c); const look = al.look; const style = c.sceneStyle || al.style;
+  const al = await avatarLook(c); const look = al.look; const style = c.sceneStyle || c.artStyle || al.style;
   const prompt = await imagePrompt({ f, text, age: c.age, style, mode: 'scene', scene, look });
-  let img; try { img = await generateImage(prompt, { deadline: Math.min(Date.now() + 38000, ctx.t0 + 55000) }); } catch (e) { throw e instanceof ImageError ? new HttpError(e.status, e.message) : e; }
+  let img; try { img = await generateImage(prompt, { deadline: Math.max(Date.now() + 15000, Math.min(Date.now() + 40000, ctx.t0 + 56000)) }); } catch (e) { throw e instanceof ImageError ? new HttpError(e.status, e.message) : e; }
   const mid = await S.addMedia(st.id, img.replace(/^data:image\/\w+;base64,/, '')); await S.setMsgImg(m.id, mid);
   if (!ctx.admin) { u.sceneN = (u.sceneN || 0) + 1; await S.putUser(ctx.id, u); }
   return json({ img: mid });
