@@ -579,12 +579,22 @@ on('POST', 'ai/avatar', async (ctx) => {
   const safe = `fully clothed, safe for work, no nudity, no text, no watermark, no logo${age >= 18 ? ', adult' : ''}`;
   // Описание по-русски → короткий английский промпт для модели картинок (так FLUX рисует точнее).
   const ST = IMG_STYLES[style];
-  const llm = AI.complete([{ role: 'user', content: `Write ONE English description (35-60 words) of this character's appearance for an image generation model. The picture will be ${ST.llm}. Head-and-shoulders portrait, centered, looking at the viewer, expression matching the personality, simple background. Describe only what is visible: apparent age, gender, face, hair, eyes, clothing, accessories, expression. Do not mention the art style, photography or camera. Never sexualize. Output only the description, no quotes.\n\n${text}` }], { max: 200, temp: 0.7 }).catch(() => '');
+  // Пол и возраст переводим сами и ставим в начало — FLUX не понимает русский и без этого рисует «по умолчанию».
+  const gtxt = `${f('gender', 40)} ${f('pronouns', 40)}`.toLowerCase();
+  const w = (x) => new RegExp(`(^|[^a-zа-яё])(${x})([^a-zа-яё]|$)`);
+  const sex = /жен|девуш|девоч|female|woman|girl/.test(gtxt) || w('она|ее|её|she|her').test(gtxt) ? 'f' : /муж|парен|мальч|male|\bman\b|\bboy\b/.test(gtxt) || w('он|его|he|him').test(gtxt) ? 'm' : '';
+  const who = sex === 'm' ? (age >= 18 ? 'man' : age > 0 ? 'teenage boy' : 'young man') : sex === 'f' ? (age >= 18 ? 'woman' : age > 0 ? 'teenage girl' : 'young woman') : 'person';
+  const subject = `${age > 0 ? `a ${age}-year-old ` : 'a '}${who}`.replace(/^a (8\d?|11|18)-/, 'an $1-');
+  const sexTags = sex === 'm' ? 'male, masculine features, handsome man' : sex === 'f' ? 'female, feminine features' : '';
+  const llm = AI.complete([{ role: 'user', content: `Write ONE English description (35-60 words) of this character's appearance for an image generation model. The picture will be ${ST.llm}. The character is ${subject}${sex ? ` (${sex === 'm' ? 'MALE' : 'FEMALE'} — keep this gender)` : ''}. Head-and-shoulders portrait, centered, looking at the viewer, expression matching the personality, simple background. Describe only what is visible: apparent age, gender, face, hair, eyes, clothing, accessories, expression. Do not mention the art style, photography or camera. Never sexualize. Output only the description, no quotes.\n\n${text}` }], { max: 200, temp: 0.7 }).catch(() => '');
   let en = (await Promise.race([llm, sleep(15000).then(() => '')])) || text.replace(/\n/g, '; ');
   const lead = /^\s*(a |an )?((close-?up|head-and-shoulders|portrait|picture|image|photo\w*|illustration|drawing|painting)[\s,]*)+of\s+/i;
   en = en.replace(/^["'«]|["'»]$/g, '').replace(lead, '').slice(0, 1000);
+  // Страховка: если модель перепутала пол — исправляем слова в описании.
+  if (sex === 'm') en = en.replace(/\b(young )?(woman|lady)\b/gi, '$1man').replace(/\bgirl\b/gi, 'guy').replace(/\bfemale\b/gi, 'male').replace(/\bshe\b/gi, 'he').replace(/\bher\b/gi, 'his').replace(/\bhers\b/gi, 'his');
+  if (sex === 'f') en = en.replace(/\b(young )?man\b/gi, '$1woman').replace(/\b(boy|guy)\b/gi, 'girl').replace(/\bmale\b/gi, 'female').replace(/\bhe\b/gi, 'she').replace(/\bhis\b/gi, 'her').replace(/\bhim\b/gi, 'her');
   if (style !== 'real') en = en.replace(PHOTO_WORDS, '').replace(/\s+,/g, ',').replace(/,\s*(,|$)/g, '$1').replace(/\s{2,}/g, ' ').replace(lead, '');
-  const base = `${ST.pre} ${en.trim().replace(/\.$/, '')}. ${ST.post}, ${safe}`;
+  const base = `${ST.pre} ${subject}, ${en.trim().replace(/\.$/, '')}. ${sexTags ? sexTags + ', ' : ''}${ST.post}, ${safe}`;
   const n = Math.max(1, Math.min(3, parseInt(b.n) || 3));
   const VAR = ['', ', slightly different angle', ', warm light'];
   const deadline = Math.min(Date.now() + 38000, ctx.t0 + 55000);
