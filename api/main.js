@@ -37,6 +37,7 @@ const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(dat
 const readJson = async (req) => { try { return await req.json(); } catch { return {}; } };
 
 const PLANS = ['free', 'premium', 'creator'];
+const pubCfg = (C) => { const { ownerSub, ownerEmail, ownerAt, ...rest } = C; return rest; };
 async function cfg() { const c = await S.getCfg(); return { ...DEF_CFG, ...(c || {}), limits: Object.fromEntries(PLANS.map((p) => [p, { ...DEF_CFG.limits[p], ...(c?.limits?.[p] || {}) }])) }; }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const romIds = (C) => new Set(C.genres.filter((g) => g.rom).map((g) => g.id));
@@ -49,7 +50,12 @@ async function session(req) {
   if (!id) { id = uid('u_'); set.push(cookie(req, 'rp_uid', sign(id), 60 * 60 * 24 * 365 * 3)); }
   let user = await S.getUser(id);
   if (!user) { user = { nick: 'guest' + randomBytes(2).toString('hex'), age: null, plan: 'free' }; await S.putUser(id, user); user = { ...user, id }; }
-  const admin = (!!process.env.ADMIN_PASSWORD && unsign(ck.rp_adm) === adminTag()) || (!!user.google && !!user.email && ADMIN_EMAILS.includes(user.email));
+  // Админ: если вход через Google настроен — только аккаунт-владелец (активирован кодом один раз) или почта из ADMIN_EMAILS.
+  // Пока Google не настроен — временный вход по паролю ADMIN_PASSWORD.
+  const C = await cfg();
+  const admin = GOOGLE_ID
+    ? (!!user.google && (C.ownerSub === user.google || (!!user.email && ADMIN_EMAILS.includes(user.email))))
+    : (!!process.env.ADMIN_PASSWORD && unsign(ck.rp_adm) === adminTag());
   return { id, user, admin, set };
 }
 
@@ -119,7 +125,7 @@ on('POST', 'auth/logout', async ({ req }) => {
 
 on('GET', 'me', async ({ id, user, admin }) => {
   const C = await cfg(); const u = await S.getUsage(id, today()); const L = C.limits[user.plan] || C.limits.free;
-  return json({ user: { id, nick: user.nick, name: user.name || null, age: user.age, plan: user.plan }, auth: authInfo(user), requireLogin: !!GOOGLE_ID && C.requireLogin !== false, admin, cfg: C, usage: { used: u.msgs, limit: admin || !L.msgs ? null : L.msgs, mem: L.mem, delay: L.delay || 0, cps: L.cps || 0 }, ai: { configured: AI.aiConfigured(), model: AI.MODEL, fallback: AI.FALLBACK || null }, db: !!process.env.DATABASE_URL, adminSetup: !!process.env.ADMIN_PASSWORD });
+  return json({ user: { id, nick: user.nick, name: user.name || null, age: user.age, plan: user.plan }, auth: authInfo(user), ownerSet: !!C.ownerSub, isOwner: !!user.google && C.ownerSub === user.google, requireLogin: !!GOOGLE_ID && C.requireLogin !== false, admin, cfg: pubCfg(C), usage: { used: u.msgs, limit: admin || !L.msgs ? null : L.msgs, mem: L.mem, delay: L.delay || 0, cps: L.cps || 0 }, ai: { configured: AI.aiConfigured(), model: AI.MODEL, fallback: AI.FALLBACK || null }, db: !!process.env.DATABASE_URL, adminSetup: !!process.env.ADMIN_PASSWORD });
 });
 on('PATCH', 'me', async ({ id, user, admin, body }) => {
   const u = { ...user }; delete u.id; delete u.created;
@@ -131,16 +137,29 @@ on('PATCH', 'me', async ({ id, user, admin, body }) => {
 });
 on('POST', 'admin/login', async ({ req, body }) => {
   const pw = process.env.ADMIN_PASSWORD; if (!pw) fail(400, 'На сервере не задан ADMIN_PASSWORD');
+  if (GOOGLE_ID) fail(400, 'Войдите через Google и активируйте админ-панель кодом в меню аккаунта');
   const a = createHash('sha256').update(String(body.password || '')).digest(), b = createHash('sha256').update(pw).digest();
   if (!timingSafeEqual(a, b)) { await new Promise((r) => setTimeout(r, 600)); fail(401, 'Неверный пароль'); }
   return json({ ok: true }, 200, { 'Set-Cookie': cookie(req, 'rp_adm', sign(adminTag()), 60 * 60 * 24 * 30) });
+});
+on('POST', 'admin/claim', async ({ user, body }) => {
+  if (!GOOGLE_ID) fail(400, 'Сначала настройте вход через Google (GOOGLE_CLIENT_ID)');
+  if (!user.google) fail(401, 'Сначала войдите через Google');
+  const pw = process.env.ADMIN_PASSWORD; if (!pw) fail(400, 'На сервере не задан ADMIN_PASSWORD');
+  const stored = (await S.getCfg()) || {};
+  if (stored.ownerSub && stored.ownerSub !== user.google) fail(403, 'Админ-панель уже активирована другим аккаунтом');
+  if (stored.ownerSub === user.google) return json({ ok: true, already: true });
+  const a = createHash('sha256').update(String(body.code || '')).digest(), b = createHash('sha256').update(pw).digest();
+  if (!timingSafeEqual(a, b)) { await new Promise((r) => setTimeout(r, 800)); fail(401, 'Неверный код'); }
+  await S.setCfg({ ...stored, ownerSub: user.google, ownerEmail: user.email, ownerAt: Date.now() });
+  return json({ ok: true });
 });
 on('POST', 'admin/logout', async ({ req }) => json({ ok: true }, 200, { 'Set-Cookie': cookie(req, 'rp_adm', '', 0) }));
 
 on('GET', 'catalog', async ({ user, admin }) => {
   const C = await cfg(); let chars = await S.listChars(admin); let unis = await S.listUnis(admin);
   if (user.age === 'teen' && !admin) chars = chars.filter((c) => !isRomance(c, C));
-  return json({ chars, unis, cfg: C });
+  return json({ chars, unis, cfg: pubCfg(C) });
 });
 on('PUT', 'config', async (ctx) => {
   needAdmin(ctx); const C = await cfg(); const b = ctx.body; const n = { ...C };
@@ -150,7 +169,7 @@ on('PUT', 'config', async (ctx) => {
   if (b.requireLogin != null) n.requireLogin = !!b.requireLogin;
   if (b.memEvery != null) n.memEvery = Math.max(1, Math.min(10, parseInt(b.memEvery) || 2));
   if (b.limits) for (const p of PLANS) if (b.limits[p]) { const x = b.limits[p]; n.limits[p] = { msgs: Math.max(0, parseInt(x.msgs) || 0), mem: Math.max(1, parseInt(x.mem) || 1), delay: Math.max(0, Math.min(25, Number(x.delay) || 0)), cps: Math.max(0, Math.min(2000, parseInt(x.cps) || 0)) }; }
-  await S.setCfg(n); return json({ cfg: n });
+  await S.setCfg(n); return json({ cfg: pubCfg(n) });
 });
 on('PUT', 'chars/:cid', async (ctx) => {
   needAdmin(ctx); const C = await cfg(); const old = await S.getChar(ctx.p.cid);
