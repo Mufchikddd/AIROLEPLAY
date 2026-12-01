@@ -20,6 +20,8 @@ const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || '').split(',').map((s) => s.tr
 const DEF_CFG = {
   genres: [{ id: 'Romance', name: 'Романтика', rom: true }, { id: 'Fantasy', name: 'Фэнтези' }, { id: 'Mystery', name: 'Мистика' }, { id: 'Detective', name: 'Детектив' }],
   autoMod: true, blocked: '', allowSubs: true, memEvery: 2, requireLogin: true, freePlans: true, aiSlots: 8,
+  // Снимки сцен: chance — вероятность после ответа, gap — минимум ответов между авто-снимками, day — лимит в день по тарифу
+  scenes: { free: false, chance: 0.35, gap: 3, day: { free: 10, premium: 40, creator: 100 } },
   // msgs: ответов в день (0 = без лимита); delay: секунд «обдумывания»; cps: скорость печати, символов в секунду (0 = мгновенно)
   limits: { free: { msgs: 0, mem: 20, delay: 6, cps: 40 }, premium: { msgs: 0, mem: 80, delay: 0, cps: 0 }, creator: { msgs: 0, mem: 150, delay: 0, cps: 0 } },
 };
@@ -93,7 +95,8 @@ function cleanChar(b, C, old) {
   if (!c.name) fail(400, 'Укажите имя персонажа');
   if (!c.genres.length) fail(400, 'Выберите хотя бы один жанр');
   // Контент 18+: флаги задаёт автор персонажа
-  c.flirt = !!b.flirt || romGenre(c, C); c.nsfw = !!b.nsfw; // романтический жанр = флирт включён
+  c.flirt = !!b.flirt || romGenre(c, C); c.nsfw = !!b.nsfw;
+  c.artStyle = ['real', 'anime', 'art'].includes(b.artStyle) ? b.artStyle : old?.artStyle || ''; // романтический жанр = флирт включён
   if (c.nsfw) { c.flirt = true; c.rating = '18+'; }
   if (isRomance(c, C)) {
     if (c.age < 18) fail(400, 'Романтика, флирт и рейтинги 16+/18+ доступны только для персонажей от 18 лет');
@@ -135,6 +138,29 @@ async function takeSlot(ctx, { prio = prioOf(ctx), maxWait = QUEUE_WAIT, onWait,
   } catch (e) { await S.qLeave(id).catch(() => {}); throw e; }
   const beat = setInterval(() => S.qBeat(id).catch(() => {}), 5000);
   return { waited: Date.now() - t0, queued: told, release: () => { clearInterval(beat); return S.qLeave(id).catch(() => {}); } };
+}
+
+// ---------- старт истории ----------
+// Отношения в начале: незнакомцы — по нулям. Если сюжет говорит, что вы давно дружите или вместе, — стартуем с этого.
+function startRel(st, c, C, teen) {
+  const t = [st.scenario, st.backstory, st.title].join(' ').toLowerCase();
+  const r = { fr: 0, sym: 0, tr: 0, love: 0, rom: 0, cl: 0 };
+  if (/дружат|друзья|друг детства|подруг|лучш(ий|ая|ие) друг|давно знаком|много лет|с детства|однокурсник|коллег|сосед/.test(t)) Object.assign(r, { fr: 45, sym: 25, tr: 40, cl: 30 });
+  if (!teen && flirtOf(c, C) && /встречаются|пара |парой|в отношениях|супруг|жена|муж |помолвлен|бывш(ий|ая)/.test(t + ' ')) Object.assign(r, { fr: 50, sym: 60, tr: 50, love: 55, rom: 45, cl: 50 });
+  if (/враг|соперник|ненавид|конкурент/.test(t)) Object.assign(r, { fr: 0, sym: 0, tr: 0, cl: 0 });
+  return r;
+}
+// Имя собеседника в приветствии ставим в правильный падеж («смотрит на Еву Волкову», а не «на Ева Волкова»).
+async function personalGreeting(raw, charName, un) {
+  const text = fill(raw, charName, '{{user}}');
+  if (!/\{\{user\}\}/i.test(text) || !AI.aiConfigured()) return fill(text, charName, un);
+  const plain = fill(text, charName, un);
+  const ask = AI.complete([{ role: 'user', content: `Ниже — первое сообщение персонажа ролевой истории. Замени каждый {{user}} на имя «${un}», поставив имя (и фамилию, если есть) в правильный падеж по правилам русского языка. Больше ничего не меняй: ни слова, ни знаки, ни *звёздочки*. Выведи только готовый текст.\n\n${text}` }], { max: Math.min(900, 80 + Math.ceil(text.length / 2)), temp: 0.1 }).catch(() => '');
+  const out = String((await Promise.race([ask, sleep(8000).then(() => '')])) || '').trim().replace(/^["«]|["»]$/g, '');
+  // Проверяем, что модель не переписала текст: длина близка к исходной, имя (корень) на месте, заготовок не осталось.
+  const root = un.trim().split(/\s+/)[0].slice(0, Math.max(2, un.trim().split(/\s+/)[0].length - 2)).toLowerCase();
+  const ok = out && !/\{\{/.test(out) && out.length > plain.length * 0.75 && out.length < plain.length * 1.35 && (!root || out.toLowerCase().includes(root));
+  return ok ? out : plain;
 }
 
 // ---------- маршруты ----------
@@ -285,6 +311,7 @@ on('PUT', 'config', async (ctx) => {
   if (b.blocked != null) n.blocked = str(b.blocked, 4000);
   if (b.requireLogin != null) n.requireLogin = !!b.requireLogin;
   if (b.freePlans != null) n.freePlans = !!b.freePlans;
+  if (b.scenes && typeof b.scenes === 'object') { const o = { ...DEF_CFG.scenes, ...(C.scenes || {}) }; n.scenes = { free: b.scenes.free != null ? !!b.scenes.free : o.free, chance: b.scenes.chance != null ? Math.max(0, Math.min(1, Number(b.scenes.chance) || 0)) : o.chance, gap: b.scenes.gap != null ? Math.max(1, Math.min(20, parseInt(b.scenes.gap) || 3)) : o.gap, day: o.day }; }
   if (b.aiSlots != null) n.aiSlots = Math.max(1, Math.min(100, parseInt(b.aiSlots) || 8));
   if (b.allowSubs != null) { n.allowSubs = !!b.allowSubs; n.subsSet = 1; }
   if (b.memEvery != null) n.memEvery = Math.max(1, Math.min(10, parseInt(b.memEvery) || 2));
@@ -366,7 +393,7 @@ on('POST', 'stories', async (ctx) => {
   if (adultOnly(c) && user.age !== 'adult' && !admin) fail(403, 'Персонаж 18+. Подтвердите возраст в Настройках, чтобы начать историю.');
   if (isRomance(c, C) && SCHOOL_RE.test(schoolText(body, Object.keys(STORY_TEXT)))) fail(400, 'С этим персонажем сюжет не может происходить в школе или со школьниками. Выберите университет, колледж или другое место.');
   const rom = romIds(C);
-  const st = { id: uid('s_'), userId: id, charId: c.id, created: Date.now(), updated: Date.now(), personaId: ['main', 'none'].includes(body.personaId) ? body.personaId : str(body.personaId, 40), universeId: str(body.universeId, 40) || c.universeId || '', rel: { fr: 8, sym: 5, tr: 8, love: 0, rom: 0, cl: 4 }, summary: '', turns: 0 };
+  const st = { id: uid('s_'), userId: id, charId: c.id, created: Date.now(), updated: Date.now(), personaId: ['main', 'none'].includes(body.personaId) ? body.personaId : str(body.personaId, 40), universeId: str(body.universeId, 40) || c.universeId || '', rel: { fr: 0, sym: 0, tr: 0, love: 0, rom: 0, cl: 0 }, summary: '', turns: 0 };
   for (const [k, n] of Object.entries(STORY_TEXT)) st[k] = str(body[k], n).trim();
   st.title = st.title || 'История с ' + c.name; st.scenario = st.scenario || c.scenario || '';
   st.genres = (Array.isArray(body.genres) && body.genres.length ? body.genres : c.genres).map(String).filter((g) => C.genres.some((x) => x.id === g) && !(teen && rom.has(g))).slice(0, 6);
@@ -376,7 +403,8 @@ on('POST', 'stories', async (ctx) => {
   await S.putStory(st);
   const persona = await S.getPersona(id, st.personaId);
   const un = userNameOf(st, persona, user);
-  const g = { id: uid('m_'), role: 'a', text: fill(c.greeting || `*${c.name} замечает вас.*`, c.name, un), t: Date.now() };
+  st.rel = startRel(st, c, C, teen); await S.putStory(st);
+  const g = { id: uid('m_'), role: 'a', text: await personalGreeting(c.greeting || `*${c.name} замечает вас.*`, c.name, un), t: Date.now() };
   await S.addMsg(st.id, g); await S.incChats(c.id);
   return json({ story: { ...st, msgs: [g], mem: [] } });
 });
@@ -440,7 +468,7 @@ on('POST', 'stories/:sid/reply', async (ctx) => {
   const delayMs = Math.round(Math.min(25, L.delay || 0) * 1000), cps = L.cps || 0, paced = delayMs > 0 || cps > 0;
   const stream = new ReadableStream({
     async start(ctrl) {
-      let full = '', buf = '', out = 0, done = false; const deadline = ctx.t0 + 52000;
+      let full = '', buf = '', out = 0, done = false, autoScene = false; const deadline = ctx.t0 + 52000;
       const send = (t) => { if (t) ctrl.enqueue(enc.encode(t)); };
       send('\u0001'); // первый байт сразу — чтобы заголовки (задержка тарифа) дошли до клиента без ожидания
       // Очередь: при наплыве ждём свободный слот (\u0002 — «ждём», \u0003 — «взялись за ответ»)
@@ -471,10 +499,15 @@ on('POST', 'stories/:sid/reply', async (ctx) => {
         if (full) {
           if (target) await S.setMsg(target.id, (target.text + ' ' + full).trim(), false);
           else await S.addMsg(st.id, { id: aiId, role: 'a', text: full, t: Date.now() });
-          st.turns = (st.turns || 0) + 1; st.updated = Date.now(); await S.putStory(st);
+          st.turns = (st.turns || 0) + 1; st.updated = Date.now();
+          // Иногда (не на каждый ответ) рисуем снимок сцены — для тарифов, где это включено
+          const SC = { ...DEF_CFG.scenes, ...(C.scenes || {}) };
+          if (sceneAllowed(ctx, C) && c.age >= 18 && !target && st.turns - (st.lastScene ?? -99) >= SC.gap && Math.random() < SC.chance) { st.lastScene = st.turns; autoScene = true; }
+          await S.putStory(st);
           await S.addUsage(id, day, 1, Math.round((promptChars + full.length) / 3.5));
         }
       } catch (e) { send('\u0000ERR:Ответ получен, но не сохранился: ' + e.message); }
+      if (autoScene) send('\u0004'); // клиент сам запросит снимок сцены
       ctrl.close();
     },
   });
@@ -518,7 +551,7 @@ on('POST', 'ai/character', async (ctx) => {
   if (flirt && SCHOOL_RE.test(idea)) fail(400, SCHOOL_MSG);
   const extra = nsfw ? ' Автор включил для персонажа флирт и откровенные сцены 18+: сделай его взрослым (18+), чувственным и открытым к романтике; в самой анкете откровенных подробностей не пиши.' : flirt ? ' Автор включил флирт: персонаж взрослый (18+), склонный к флирту и романтике.' : '';
   const r = await AI.completeJSON([{ role: 'user', content: `Создай персонажа для ролевой платформы интерактивных историй по идее: «${idea}». ${SAFE_GEN}${extra}
-Верни ТОЛЬКО JSON с ключами: name, age (целое число; если есть романтика — не меньше 18), gender, pronouns, tagline (до 120 символов), looks, personality, bio, interests, speech, behavior, relations, greeting (первое сообщение персонажа, действия в *звёздочках*, обращается к {{user}}), scenario (используй {{char}} и {{user}}), examples (2–3 строки диалога вида "{{user}}: …\\n{{char}}: …"), genres (массив из id: ${C.genres.map((g) => `${g.id} (${g.name})`).join(', ')}), tags (3–6 коротких тегов), rating (одно из: ${RATINGS.join(', ')}). Все тексты — живые, конкретные, по-русски, каждое поле 1–3 предложения, без воды.` }], { max: 1500 });
+Верни ТОЛЬКО JSON с ключами: name, age (целое число; если есть романтика — не меньше 18), gender, pronouns, tagline (до 120 символов), looks, personality, bio, interests, speech, behavior, relations, greeting (первое сообщение персонажа; к {{user}} обращайся по имени только как к собеседнику: «{{user}}, …» или «…, {{user}}?», действия в *звёздочках*, обращается к {{user}}), scenario (используй {{char}} и {{user}}), examples (2–3 строки диалога вида "{{user}}: …\\n{{char}}: …"), genres (массив из id: ${C.genres.map((g) => `${g.id} (${g.name})`).join(', ')}), tags (3–6 коротких тегов), rating (одно из: ${RATINGS.join(', ')}). Все тексты — живые, конкретные, по-русски, каждое поле 1–3 предложения, без воды.` }], { max: 1500 });
   if (r && typeof r === 'object') {
     const romance = flirt || (Array.isArray(r.genres) && r.genres.some((g) => romIds(C).has(g)));
     if (romance) { r.age = Math.max(18, parseInt(r.age) || 18); if (SCHOOL_RE.test(schoolText(r, Object.keys(CHAR_TEXT)))) fail(502, 'ИИ придумал персонажа со школой — для романтики это запрещено. Нажмите «Сгенерировать» ещё раз.'); }
@@ -563,6 +596,32 @@ const IMG_STYLES = {
 // Слова «про фотографию», которые текстовая модель могла вставить, — убираем для рисованных стилей.
 const PHOTO_WORDS = /\b((realistic|detailed|natural) skin( texture)?|photo\w*|realistic|realism|hyper-?real\w*|lifelike|dslr|camera|lens|\d+\s?mm|bokeh|depth of field|raw photo|film grain|skin pores?|real person)\b,?/gi;
 const IMG_DAY_LIMIT = 40;
+// Сборка английского промпта для FLUX. mode: 'portrait' (аватарка) или 'scene' (снимок момента из истории).
+async function imagePrompt({ f, text, age, style, mode = 'portrait', scene = '' }) {
+  const ST = IMG_STYLES[style] || IMG_STYLES.real;
+  const safe = `fully clothed, safe for work, no nudity, no text, no watermark, no logo${age >= 18 ? ', adult' : ''}`;
+  // Пол и возраст переводим сами и ставим в начало — FLUX не понимает русский и без этого рисует «по умолчанию».
+  const gtxt = `${f('gender', 40)} ${f('pronouns', 40)}`.toLowerCase();
+  const w = (x) => new RegExp(`(^|[^a-zа-яё])(${x})([^a-zа-яё]|$)`);
+  const sex = /жен|девуш|девоч|female|woman|girl/.test(gtxt) || w('она|ее|её|she|her').test(gtxt) ? 'f' : /муж|парен|мальч|male|\bman\b|\bboy\b/.test(gtxt) || w('он|его|he|him').test(gtxt) ? 'm' : '';
+  const who = sex === 'm' ? (age >= 18 ? 'man' : age > 0 ? 'teenage boy' : 'young man') : sex === 'f' ? (age >= 18 ? 'woman' : age > 0 ? 'teenage girl' : 'young woman') : 'person';
+  const subject = `${age > 0 ? `a ${age}-year-old ` : 'a '}${who}`.replace(/^a (8\d?|11|18)-/, 'an $1-');
+  const sexTags = sex === 'm' ? 'male, masculine features, handsome man' : sex === 'f' ? 'female, feminine features' : '';
+  const keep = `The character is ${subject}${sex ? ` (${sex === 'm' ? 'MALE' : 'FEMALE'} — keep this gender)` : ''}.`;
+  const task = mode === 'scene'
+    ? `Write ONE English description (45-75 words) of a single image that captures THIS moment of a story. The picture will be ${ST.llm}. ${keep} Show only this character (the other person is the viewer and is not shown), seen from the viewer's point of view, medium shot. Describe: the character's appearance (consistent with the profile), their pose, gesture, facial expression and what they are doing right now, the setting, lighting and mood of the moment. Do not mention the art style, photography or camera. Keep it tasteful and non-sexual even for romantic moments. Output only the description, no quotes.\n\nCHARACTER PROFILE:\n${text}\n\nTHE MOMENT (from the story):\n${scene}`
+    : `Write ONE English description (35-60 words) of this character's appearance for an image generation model. The picture will be ${ST.llm}. ${keep} Head-and-shoulders portrait, centered, looking at the viewer, expression matching the personality, simple background. Describe only what is visible: apparent age, gender, face, hair, eyes, clothing, accessories, expression. Do not mention the art style, photography or camera. Never sexualize. Output only the description, no quotes.\n\n${text}`;
+  const llm = AI.complete([{ role: 'user', content: task }], { max: 230, temp: 0.7 }).catch(() => '');
+  let en = (await Promise.race([llm, sleep(15000).then(() => '')])) || text.replace(/\n/g, '; ');
+  const lead = /^\s*(a |an )?((close-?up|head-and-shoulders|medium shot|portrait|picture|image|photo\w*|illustration|drawing|painting|scene)[\s,]*)+of\s+/i;
+  en = en.replace(/^["'«]|["'»]$/g, '').replace(lead, '').slice(0, 1100);
+  // Страховка: если модель перепутала пол — исправляем слова в описании.
+  if (sex === 'm') en = en.replace(/\b(young )?(woman|lady)\b/gi, '$1man').replace(/\bgirl\b/gi, 'guy').replace(/\bfemale\b/gi, 'male').replace(/\bshe\b/gi, 'he').replace(/\bher\b/gi, 'his').replace(/\bhers\b/gi, 'his');
+  if (sex === 'f') en = en.replace(/\b(young )?man\b/gi, '$1woman').replace(/\b(boy|guy)\b/gi, 'girl').replace(/\bmale\b/gi, 'female').replace(/\bhe\b/gi, 'she').replace(/\bhis\b/gi, 'her').replace(/\bhim\b/gi, 'her');
+  if (style !== 'real') en = en.replace(PHOTO_WORDS, '').replace(/\s+,/g, ',').replace(/,\s*(,|$)/g, '$1').replace(/\s{2,}/g, ' ').replace(lead, '');
+  const pre = mode === 'scene' ? ST.pre.replace(/portrait/i, 'scene').replace(/ of$/, ' showing') : ST.pre;
+  return `${pre} ${subject}, ${en.trim().replace(/\.$/, '')}. ${sexTags ? sexTags + ', ' : ''}${ST.post}, ${safe}`;
+}
 on('POST', 'ai/avatar', async (ctx) => {
   const b = ctx.body; const kind = b.kind === 'persona' ? 'persona' : 'char';
   if (kind === 'char') await canSubmit(ctx); else await needLogin(ctx);
@@ -575,26 +634,7 @@ on('POST', 'ai/avatar', async (ctx) => {
     : [['Имя', f('name', 80)], ['Возраст', f('age', 20)], ['Пол', f('gender', 40)], ['Кратко', f('short', 200)], ['Волосы', f('hair')], ['Глаза', f('eyes')], ['Рост', f('height', 60)], ['Одежда', f('clothes')], ['Особенности', f('features')], ['Детали', f('extra')], ['Характер', f('traits')]];
   const text = desc.filter(([, v]) => v).map(([l, v]) => `${l}: ${v}`).join('\n');
   if (!f('looks', 10) && !f('hair', 10) && !f('features', 10) && !f('short', 10) && !f('tagline', 10)) fail(400, 'Сначала опишите внешность — по ней будет нарисован аватар');
-  const age = parseInt(d.age) || 0; const style = IMG_STYLES[b.style] ? b.style : 'real';
-  const safe = `fully clothed, safe for work, no nudity, no text, no watermark, no logo${age >= 18 ? ', adult' : ''}`;
-  // Описание по-русски → короткий английский промпт для модели картинок (так FLUX рисует точнее).
-  const ST = IMG_STYLES[style];
-  // Пол и возраст переводим сами и ставим в начало — FLUX не понимает русский и без этого рисует «по умолчанию».
-  const gtxt = `${f('gender', 40)} ${f('pronouns', 40)}`.toLowerCase();
-  const w = (x) => new RegExp(`(^|[^a-zа-яё])(${x})([^a-zа-яё]|$)`);
-  const sex = /жен|девуш|девоч|female|woman|girl/.test(gtxt) || w('она|ее|её|she|her').test(gtxt) ? 'f' : /муж|парен|мальч|male|\bman\b|\bboy\b/.test(gtxt) || w('он|его|he|him').test(gtxt) ? 'm' : '';
-  const who = sex === 'm' ? (age >= 18 ? 'man' : age > 0 ? 'teenage boy' : 'young man') : sex === 'f' ? (age >= 18 ? 'woman' : age > 0 ? 'teenage girl' : 'young woman') : 'person';
-  const subject = `${age > 0 ? `a ${age}-year-old ` : 'a '}${who}`.replace(/^a (8\d?|11|18)-/, 'an $1-');
-  const sexTags = sex === 'm' ? 'male, masculine features, handsome man' : sex === 'f' ? 'female, feminine features' : '';
-  const llm = AI.complete([{ role: 'user', content: `Write ONE English description (35-60 words) of this character's appearance for an image generation model. The picture will be ${ST.llm}. The character is ${subject}${sex ? ` (${sex === 'm' ? 'MALE' : 'FEMALE'} — keep this gender)` : ''}. Head-and-shoulders portrait, centered, looking at the viewer, expression matching the personality, simple background. Describe only what is visible: apparent age, gender, face, hair, eyes, clothing, accessories, expression. Do not mention the art style, photography or camera. Never sexualize. Output only the description, no quotes.\n\n${text}` }], { max: 200, temp: 0.7 }).catch(() => '');
-  let en = (await Promise.race([llm, sleep(15000).then(() => '')])) || text.replace(/\n/g, '; ');
-  const lead = /^\s*(a |an )?((close-?up|head-and-shoulders|portrait|picture|image|photo\w*|illustration|drawing|painting)[\s,]*)+of\s+/i;
-  en = en.replace(/^["'«]|["'»]$/g, '').replace(lead, '').slice(0, 1000);
-  // Страховка: если модель перепутала пол — исправляем слова в описании.
-  if (sex === 'm') en = en.replace(/\b(young )?(woman|lady)\b/gi, '$1man').replace(/\bgirl\b/gi, 'guy').replace(/\bfemale\b/gi, 'male').replace(/\bshe\b/gi, 'he').replace(/\bher\b/gi, 'his').replace(/\bhers\b/gi, 'his');
-  if (sex === 'f') en = en.replace(/\b(young )?man\b/gi, '$1woman').replace(/\b(boy|guy)\b/gi, 'girl').replace(/\bmale\b/gi, 'female').replace(/\bhe\b/gi, 'she').replace(/\bhis\b/gi, 'her').replace(/\bhim\b/gi, 'her');
-  if (style !== 'real') en = en.replace(PHOTO_WORDS, '').replace(/\s+,/g, ',').replace(/,\s*(,|$)/g, '$1').replace(/\s{2,}/g, ' ').replace(lead, '');
-  const base = `${ST.pre} ${subject}, ${en.trim().replace(/\.$/, '')}. ${sexTags ? sexTags + ', ' : ''}${ST.post}, ${safe}`;
+  const base = await imagePrompt({ f, text, age: parseInt(d.age) || 0, style: IMG_STYLES[b.style] ? b.style : 'real' });
   const n = Math.max(1, Math.min(3, parseInt(b.n) || 3));
   const VAR = ['', ', slightly different angle', ', warm light'];
   const deadline = Math.min(Date.now() + 38000, ctx.t0 + 55000);
@@ -604,6 +644,33 @@ on('POST', 'ai/avatar', async (ctx) => {
   if (!ctx.admin) { u.imgN = (u.imgN || 0) + 1; await S.putUser(ctx.id, u); }
   return json({ images, model: ctx.admin ? imageModel() : undefined });
 }, { slot: 'user' });
+
+// --- снимки сцен в истории ---
+const sceneAllowed = (ctx, C) => ctx.admin || ctx.user.plan === 'premium' || ctx.user.plan === 'creator' || !!({ ...DEF_CFG.scenes, ...(C.scenes || {}) }).free;
+const stripMarks = (t) => String(t || '').replace(/[*_]/g, '').replace(/\s+/g, ' ').trim();
+on('POST', 'stories/:sid/scene', async (ctx) => {
+  const st = await ownStory(ctx); const C = await cfg();
+  if (!sceneAllowed(ctx, C)) fail(403, 'Снимки сцен доступны на Premium и Creator');
+  const m = await S.getMsg(str(ctx.body.mid, 40)); if (!m || m.storyId !== st.id || m.role !== 'a') fail(404, 'Сообщение не найдено');
+  const c = await S.getChar(st.charId); if (!c) fail(404, 'Персонаж удалён');
+  if (!(c.age >= 18)) fail(403, 'Снимки сцен доступны для персонажей от 18 лет');
+  const SC = { ...DEF_CFG.scenes, ...(C.scenes || {}) }; const lim = SC.day[ctx.user.plan] || SC.day.free;
+  const u = { ...ctx.user }; delete u.id; delete u.created; const day = today();
+  if (!ctx.admin) { if (u.sceneDay !== day) { u.sceneDay = day; u.sceneN = 0; } if ((u.sceneN || 0) >= lim) fail(429, `Лимит снимков на сегодня (${lim}) исчерпан`); }
+  const d = { name: c.name, age: c.age, gender: c.gender, pronouns: c.pronouns, tagline: c.tagline, looks: c.looks };
+  const f = (k, n = 300) => str(d[k], n).trim();
+  const text = [['Имя', f('name', 80)], ['Возраст', String(c.age)], ['Пол', f('gender', 40)], ['Коротко', f('tagline', 200)], ['Внешность', f('looks', 1200)]].filter(([, v]) => v).map(([l, v]) => `${l}: ${v}`).join('\n');
+  const scene = [st.place && `Место: ${st.place}`, st.mood && `Атмосфера: ${st.mood}`, stripMarks(m.text).slice(0, 1600)].filter(Boolean).join('\n');
+  const prompt = await imagePrompt({ f, text, age: c.age, style: c.artStyle || 'real', mode: 'scene', scene });
+  let img; try { img = await generateImage(prompt, { deadline: Math.min(Date.now() + 38000, ctx.t0 + 55000) }); } catch (e) { throw e instanceof ImageError ? new HttpError(e.status, e.message) : e; }
+  const mid = await S.addMedia(st.id, img.replace(/^data:image\/\w+;base64,/, '')); await S.setMsgImg(m.id, mid);
+  if (!ctx.admin) { u.sceneN = (u.sceneN || 0) + 1; await S.putUser(ctx.id, u); }
+  return json({ img: mid });
+}, { slot: 'user' });
+on('GET', 'media/:iid', async (ctx) => {
+  const md = await S.getMedia(ctx.p.iid); if (!md || !(await S.getStory(ctx.id, md.storyId))) fail(404, 'Не найдено');
+  return new Response(Buffer.from(md.data, 'base64'), { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=31536000, immutable' } });
+});
 
 // --- жалобы и статистика ---
 on('POST', 'reports', async ({ id, body }) => { await S.addReport(id, { id: uid('r_'), kind: body.kind === 'universe' ? 'universe' : 'character', target: str(body.id, 40), reason: str(body.reason, 100), text: str(body.text, 500) }); return json({ ok: true }); });
